@@ -72,6 +72,11 @@ jobs:
       - name: Build static site
         run: npm run build
 
+      - name: Encrypt static bundle (AES-256-GCM)
+        env:
+          MES_PASSPHRASE: ${{ secrets.MES_PASSPHRASE }}
+        run: node scripts/encrypt-dist.mjs --require
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 

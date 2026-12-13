@@ -36,6 +36,7 @@ interface HolisticHomeViewProps {
     newFileInboxUrl: string;
     actionsUrl: string;
   };
+  fetchOriginalBlob: (originalPath: string, mimeType?: string) => Promise<Blob>;
   onRefresh: () => Promise<void>;
   onNavigate: (view: 'tasks' | 'meetings' | 'vault' | 'entities' | 'settings') => void;
 }
@@ -56,9 +57,31 @@ export function HolisticHomeView({
   lastProcessedAt,
   loading,
   githubLinks,
+  fetchOriginalBlob,
   onRefresh,
   onNavigate,
 }: HolisticHomeViewProps) {
+  async function handleOpenOriginal(item: VaultItem) {
+    try {
+      const blob = await fetchOriginalBlob(
+        item.originalPath,
+        item.mimeType || 'application/octet-stream'
+      );
+      const url = URL.createObjectURL(blob);
+      const win = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!win) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = item.fileName || item.title || 'original-file';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      onNavigate('vault');
+    }
+  }
   const today = todayDateKey();
   const formattedToday = new Date().toLocaleDateString([], {
     weekday: 'long',
@@ -553,15 +576,14 @@ export function HolisticHomeView({
                             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                           </a>
                         ) : originalAsset ? (
-                          <a
-                            href={originalAsset}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline max-w-full"
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenOriginal(item)}
+                            className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline max-w-full cursor-pointer text-left"
                           >
                             <span className="truncate">{item.title}</span>
                             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                          </a>
+                          </button>
                         ) : (
                           <p className="text-sm font-medium text-slate-900 truncate">
                             {item.title}

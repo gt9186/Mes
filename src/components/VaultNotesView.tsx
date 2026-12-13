@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Download,
   ExternalLink,
@@ -21,6 +21,7 @@ interface VaultNotesViewProps {
   intelLogs: IntelLogItem[];
   vaultItems: VaultItem[];
   loading: boolean;
+  fetchOriginalBlob: (originalPath: string, mimeType?: string) => Promise<Blob>;
 }
 
 const CATEGORY_LABEL: Record<IntelCategory, string> = {
@@ -36,7 +37,7 @@ interface PreviewState {
   title: string;
   fileName: string;
   mimeType: string;
-  assetUrl: string;
+  objectUrl: string;
   textPreview?: string;
 }
 
@@ -44,12 +45,26 @@ export function VaultNotesView({
   intelLogs,
   vaultItems,
   loading,
+  fetchOriginalBlob,
 }: VaultNotesViewProps) {
   const [tab, setTab] = useState<'all' | 'notes' | 'links' | 'files'>('all');
   const [search, setSearch] = useState('');
   const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (preview?.objectUrl) {
+        URL.revokeObjectURL(preview.objectUrl);
+      }
+    };
+  }, [preview]);
+
+  function closePreview() {
+    setPreview(null);
+  }
 
   const filteredNotes = useMemo(() => {
     if (tab === 'links' || tab === 'files') return [];
@@ -87,28 +102,18 @@ export function VaultNotesView({
       item.mimeType === 'application/json' ||
       /\.(txt|md|markdown|csv|json|log|tsv|yml|yaml)$/i.test(item.fileName || item.title);
 
-    if (!isText) {
-      setPreview({
-        title: item.title,
-        fileName: item.fileName || item.title,
-        mimeType: item.mimeType || 'application/octet-stream',
-        assetUrl,
-      });
-      return;
-    }
-
     setLoadingId(item.id);
     try {
-      const res = await fetch(assetUrl);
-      if (!res.ok) {
-        throw new Error(`Could not load original file (HTTP ${res.status}).`);
-      }
-      const textPreview = await res.text();
+      const mimeType =
+        item.mimeType || (isText ? 'text/plain' : 'application/octet-stream');
+      const blob = await fetchOriginalBlob(item.originalPath, mimeType);
+      const objectUrl = URL.createObjectURL(blob);
+      const textPreview = isText ? await blob.text() : undefined;
       setPreview({
         title: item.title,
         fileName: item.fileName || item.title,
-        mimeType: item.mimeType || 'text/plain',
-        assetUrl,
+        mimeType,
+        objectUrl,
         textPreview,
       });
     } catch (err) {
@@ -117,6 +122,32 @@ export function VaultNotesView({
       );
     } finally {
       setLoadingId(null);
+    }
+  }
+
+  async function handleDownloadOriginal(item: VaultItem) {
+    if (!safeOriginalAssetUrl(item.originalPath)) return;
+    setPreviewError(null);
+    setDownloadingId(item.id);
+    try {
+      const blob = await fetchOriginalBlob(
+        item.originalPath,
+        item.mimeType || 'application/octet-stream'
+      );
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = item.fileName || item.title || 'original-file';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      setPreviewError(
+        err instanceof Error ? err.message : 'Unable to download original file.'
+      );
+    } finally {
+      setDownloadingId(null);
     }
   }
 
@@ -269,14 +300,19 @@ export function VaultNotesView({
                           )}
                           <span>Preview</span>
                         </button>
-                        <a
-                          href={originalAssetUrl}
-                          download={item.fileName || item.title}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 whitespace-nowrap"
+                        <button
+                          type="button"
+                          disabled={downloadingId === item.id}
+                          onClick={() => void handleDownloadOriginal(item)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer whitespace-nowrap disabled:opacity-60"
                         >
-                          <Download className="w-3.5 h-3.5" />
+                          {downloadingId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
                           <span>Download</span>
-                        </a>
+                        </button>
                       </>
                     )}
                     {item.pinned && (
@@ -378,7 +414,7 @@ export function VaultNotesView({
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <a
-                  href={preview.assetUrl}
+                  href={preview.objectUrl}
                   download={preview.fileName}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded hover:bg-slate-50"
                 >
@@ -387,7 +423,7 @@ export function VaultNotesView({
                 </a>
                 <button
                   type="button"
-                  onClick={() => setPreview(null)}
+                  onClick={closePreview}
                   aria-label="Close preview"
                   className="p-1.5 text-slate-500 hover:text-slate-900 rounded cursor-pointer"
                 >
@@ -399,13 +435,13 @@ export function VaultNotesView({
             <div className="p-5 overflow-auto flex-1 bg-slate-50 flex items-center justify-center">
               {preview.mimeType.startsWith('image/') ? (
                 <img
-                  src={preview.assetUrl}
+                  src={preview.objectUrl}
                   alt={preview.fileName}
                   className="max-w-full max-h-[70vh] object-contain rounded border border-slate-200 bg-white"
                 />
               ) : preview.mimeType === 'application/pdf' ? (
                 <iframe
-                  src={preview.assetUrl}
+                  src={preview.objectUrl}
                   title={preview.fileName}
                   className="w-full h-[68vh] rounded border border-slate-200 bg-white"
                 />
@@ -420,7 +456,7 @@ export function VaultNotesView({
                     Inline preview is not supported for this file format.
                   </p>
                   <a
-                    href={preview.assetUrl}
+                    href={preview.objectUrl}
                     download={preview.fileName}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800"
                   >

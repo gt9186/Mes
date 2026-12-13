@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   Inbox,
+  Lock,
   Menu,
   Search,
   Settings,
@@ -18,6 +19,7 @@ import { EntitiesSearchView } from './components/EntitiesSearchView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { HolisticHomeView } from './components/HolisticHomeView';
+import { LockScreen } from './components/LockScreen';
 import { MeetingsView } from './components/MeetingsView';
 import { SettingsView } from './components/SettingsView';
 import { TasksView } from './components/TasksView';
@@ -38,8 +40,22 @@ const VIEW_LABELS: Record<NavView, string> = {
 };
 
 function MesWorkspace() {
-  const { store, loading, error, reload, savedRepoUrl, githubLinks, updateRepoUrl } =
-    useMesStore();
+  const {
+    store,
+    loading,
+    error,
+    encrypted,
+    locked,
+    unlocking,
+    unlockError,
+    unlock,
+    lock,
+    reload,
+    fetchOriginalBlob,
+    savedRepoUrl,
+    githubLinks,
+    updateRepoUrl,
+  } = useMesStore();
 
   const { searchAll, totalIndexed } = useGlobalSearch({
     entities: store.entities,
@@ -56,6 +72,7 @@ function MesWorkspace() {
   const [searchModalOpen, setSearchModalOpen] = useState(false);
 
   useEffect(() => {
+    if (locked) return;
     function handleKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -64,7 +81,17 @@ function MesWorkspace() {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [locked]);
+
+  if (locked) {
+    return (
+      <LockScreen
+        unlocking={unlocking}
+        error={unlockError}
+        onUnlock={unlock}
+      />
+    );
+  }
 
   const openTaskCount = store.tasks.filter((t) => t.status !== 'completed').length;
 
@@ -180,9 +207,20 @@ function MesWorkspace() {
             Manager (Event Security)
           </p>
           <p className="text-xs text-slate-500 truncate font-mono">
-            Static GitHub Pages Mode
+            {encrypted ? 'Encrypted · AES-256-GCM' : 'Local Dev (Unencrypted)'}
           </p>
         </div>
+
+        {encrypted && (
+          <button
+            type="button"
+            onClick={lock}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Lock className="w-3.5 h-3.5 shrink-0" />
+            <span>Lock Vault</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -295,6 +333,7 @@ function MesWorkspace() {
               lastProcessedAt={store.lastProcessedAt}
               loading={loading}
               githubLinks={githubLinks}
+              fetchOriginalBlob={fetchOriginalBlob}
               onRefresh={reload}
               onNavigate={(view) => setActiveView(view)}
             />
@@ -330,12 +369,15 @@ function MesWorkspace() {
               intelLogs={store.intelLogs}
               vaultItems={store.vaultItems}
               loading={loading}
+              fetchOriginalBlob={fetchOriginalBlob}
             />
           )}
 
           {activeView === 'settings' && (
             <SettingsView
               store={store}
+              encrypted={encrypted}
+              onLock={lock}
               savedRepoUrl={savedRepoUrl}
               githubLinks={githubLinks}
               onSaveRepoUrl={updateRepoUrl}

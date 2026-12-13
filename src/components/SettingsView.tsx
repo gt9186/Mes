@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { Check, Download, ExternalLink, FolderGit2, Upload } from 'lucide-react';
+import { Check, Download, ExternalLink, FolderGit2, Lock, Upload } from 'lucide-react';
 import { downloadStoreJsonBackup, type MesStore } from '../types/mes';
 
 interface SettingsViewProps {
   store: MesStore;
+  encrypted: boolean;
+  onLock: () => void;
   savedRepoUrl: string;
   githubLinks: {
     configured: boolean;
@@ -17,6 +19,8 @@ interface SettingsViewProps {
 
 export function SettingsView({
   store,
+  encrypted,
+  onLock,
   savedRepoUrl,
   githubLinks,
   onSaveRepoUrl,
@@ -83,6 +87,28 @@ export function SettingsView({
             <span className="font-mono tabular-nums text-slate-700">
               {store.entities.length} entities · {store.entityRelations.length} links
             </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 py-1 sm:col-span-2 border-t border-slate-100 pt-2.5">
+            <span className="text-slate-500">Client-Side Encryption</span>
+            <div className="flex items-center gap-2">
+              <span
+                className={`font-mono ${
+                  encrypted ? 'text-emerald-700 font-medium' : 'text-amber-700'
+                }`}
+              >
+                {encrypted ? 'Enabled (PBKDF2 + AES-256-GCM)' : 'Off (Local Dev Mode)'}
+              </span>
+              {encrypted && (
+                <button
+                  type="button"
+                  onClick={onLock}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
+                >
+                  <Lock className="w-3 h-3" />
+                  <span>Lock now</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </section>

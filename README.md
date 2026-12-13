@@ -17,11 +17,15 @@ A $0, zero-server personal assistant dashboard running 100% on **GitHub Pages** 
    - Open **Settings → Secrets and variables → Actions → New repository secret**.
    - Name: `GEMINI_API_KEY`
    - Value: your Gemini API key (free tier supported).
-2. **Enable GitHub Pages via Actions**:
+2. **Add Vault Passphrase Secret (AES-256-GCM Lock Screen)**:
+   - Open **Settings → Secrets and variables → Actions → New repository secret**.
+   - Name: `MES_PASSPHRASE`
+   - Value: a strong passphrase used at build time to encrypt `dist/data/store.json` and all files in `dist/originals/` with PBKDF2-SHA256 + AES-256-GCM. The workflow fails closed if `MES_PASSPHRASE` is missing so plaintext is never published to GitHub Pages.
+3. **Enable GitHub Pages via Actions**:
    - Open **Settings → Pages → Build and deployment**.
    - Set **Source** to **GitHub Actions**.
-3. **Confirm Workflow Write Permissions**:
+4. **Confirm Workflow Write Permissions**:
    - Open **Settings → Actions → General → Workflow permissions**.
    - Select **Read and write permissions** so the workflow can commit `public/data/store.json` and `vault/originals/` back to `main`.
-4. **Link the "Drop to Inbox" Button (optional)**:
+5. **Link the "Drop to Inbox" Button (optional)**:
    - When hosted on `https://<username>.github.io/<repo>/`, Mes auto-detects your GitHub upload link (`https://github.com/<username>/<repo>/upload/main/inbox`). You can also customize your repository URL under **Settings** in the app.

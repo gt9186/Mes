@@ -13,8 +13,8 @@ export default defineConfig(() => {
       {
         name: 'sync-vault-originals-to-public',
         buildStart() {
-          const vaultOriginals = path.resolve(__dirname, 'vault/originals');
-          const publicOriginals = path.resolve(__dirname, 'public/originals');
+          const vaultOriginals = path.resolve(import.meta.dirname, 'vault/originals');
+          const publicOriginals = path.resolve(import.meta.dirname, 'public/originals');
           if (fs.existsSync(vaultOriginals)) {
             fs.mkdirSync(publicOriginals, { recursive: true });
             fs.cpSync(vaultOriginals, publicOriginals, {
@@ -27,7 +27,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {
