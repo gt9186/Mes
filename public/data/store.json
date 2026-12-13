@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-12T18:55:00.000Z",
+  "lastProcessedAt": "2026-12-12T18:55:00.000Z",
+  "tasks": [
+    {
+      "id": "task_gate_b_audit",
+      "title": "Confirm Gate B stanchion & magnetometer layout",
+      "details": "Verify power lines and backup battery pack placement before VIP motorcade rehearsal.",
+      "priority": "high",
+      "status": "pending",
+      "venueZone": "North Perimeter · Gate B",
+      "assignee": "Shift Lead Bravo",
+      "dueDate": "2026-12-13",
+      "dueTime": "08:30",
+      "createdAt": "2026-12-12T18:55:00.000Z"
+    },
+    {
+      "id": "task_k9_roster",
+      "title": "Verify K9 sweep contractor credentials",
+      "details": "Cross-check badge serials sent by Apex Event Security Corp against accreditation roster.",
+      "priority": "critical",
+      "status": "in_progress",
+      "venueZone": "Loading Dock East",
+      "assignee": "Mes Desk",
+      "dueDate": "2026-12-13",
+      "dueTime": "10:00",
+      "createdAt": "2026-12-12T18:55:00.000Z"
+    }
+  ],
+  "meetings": [
+    {
+      "id": "mtg_pre_doors",
+      "title": "Pre-Doors Sector Lead Briefing",
+      "dateKey": "2026-12-13",
+      "startTime": "09:00",
+      "endTime": "09:45",
+      "location": "Command Post B",
+      "participants": "Alex Mercer, Gate Leads, Medical Lead",
+      "agenda": "Review VIP arrival window, freight curfew, and radio channel fallback plan.",
+      "status": "scheduled",
+      "createdAt": "2026-12-12T18:55:00.000Z"
+    },
+    {
+      "id": "mtg_venue_walk",
+      "title": "East Plaza Perimeter Walkthrough",
+      "dateKey": "2026-12-14",
+      "startTime": "14:00",
+      "endTime": "14:45",
+      "location": "East Plaza Gate",
+      "participants": "Operations Director, Apex Security Team",
+      "agenda": "Inspect crowd barrier line and emergency egress signage.",
+      "status": "scheduled",
+      "createdAt": "2026-12-12T18:55:00.000Z"
+    }
+  ],
+  "intelLogs": [
+    {
+      "id": "intel_freight_curfew",
+      "headline": "Loading Dock freight cutoff moved to 11:00",
+      "summary": "Production confirmed all AV rigging trucks must clear Loading Dock East by 11:00 sharp before pedestrian screening opens.",
+      "category": "vendor",
+      "urgency": "attention",
+      "source": "Production Ops Memo",
+      "pinned": true,
+      "createdAt": "2026-12-12T18:55:00.000Z"
+    },
+    {
+      "id": "intel_radio_backup",
+      "headline": "Backup repeater active on Ops Ch 4",
+      "summary": "Use Ops Ch 4 if dead spots occur near the lower concourse stairwell during peak crowd entry.",
+      "category": "perimeter",
+      "urgency": "routine",
+      "source": "Comms Tech",
+      "pinned": false,
+      "createdAt": "2026-12-12T18:55:00.000Z"
+    }
+  ],
+  "vaultItems": [
+    {
+      "id": "vault_sample_protocol",
+      "kind": "file",
+      "title": "sample-gate-protocol.txt",
+      "summary": "North Gate VIP arrival protocol covering Gate B screening, Ops Ch 2 radio channel, and East Plaza press hold.",
+      "url": "",
+      "originalPath": "originals/sample-gate-protocol.txt",
+      "fileName": "sample-gate-protocol.txt",
+      "mimeType": "text/plain",
+      "fileSize": 225,
+      "contentExcerpt": "NORTH GATE VIP ARRIVAL PROTOCOL (SAMPLE)\n- Primary Screening Lane: Gate B (Badge check + magnetometer sweep)\n- Radio Channel: Ops Ch 2 (Encrypted)\n- Escalation Contact: Alex Mercer, Apex Event Security Corp",
+      "category": "vip_access",
+      "pinned": true,
+      "sourceDropFile": "sample-gate-protocol.txt",
+      "createdAt": "2026-12-12T18:55:00.000Z"
+    }
+  ],
+  "entities": [
+    {
+      "id": "ent_alex_mercer",
+      "kind": "person",
+      "name": "Alex Mercer",
+      "roleOrSector": "Director of Perimeter Operations",
+      "notes": "Primary escalation lead for Gate B screening and VIP motorcade handoff.",
+      "externalUrl": "",
+      "createdAt": "2026-12-12T18:55:00.000Z"
+    },
+    {
+      "id": "ent_apex_security",
+      "kind": "corporation",
+      "name": "Apex Event Security Corp",
+      "roleOrSector": "Contracted K9 & Screening Vendor",
+      "notes": "Supplies licensed K9 sweep teams and credentialed perimeter supervisors.",
+      "externalUrl": "",
+      "createdAt": "2026-12-12T18:55:00.000Z"
+    }
+  ],
+  "entityRelations": [
+    {
+      "id": "rel_alex_apex",
+      "sourceId": "ent_alex_mercer",
+      "targetId": "ent_apex_security",
+      "relationLabel": "Works for",
+      "notes": "Leads on-site deployment and credential sign-off",
+      "createdAt": "2026-12-12T18:55:00.000Z"
+    }
+  ],
+  "inboxHistory": [
+    {
+      "id": "drop_sample_init",
+      "sourceFile": "sample-gate-protocol.txt",
+      "processedAt": "2026-12-12T18:55:00.000Z",
+      "summary": "Initial workspace snapshot ready. Drop raw .md, .txt, PDFs, or images into inbox/ on GitHub to process with Gemini.",
+      "extractedCounts": {
+        "tasks": 2,
+        "meetings": 2,
+        "intelLogs": 2,
+        "links": 0,
+        "entities": 2
+      }
+    }
+  ]
+}

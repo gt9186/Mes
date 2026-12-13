@@ -1,0 +1,6 @@
+{
+  "name": "Mes — Event Security Command",
+  "description": "Static Event Security Manager assistant dashboard powered by GitHub Pages, GitHub Actions, and Gemini batch inbox processing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

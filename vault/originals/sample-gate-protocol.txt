@@ -1,0 +1,5 @@
+NORTH GATE VIP ARRIVAL PROTOCOL (SAMPLE)
+- Primary Screening Lane: Gate B (Badge check + magnetometer sweep)
+- Radio Channel: Ops Ch 2 (Encrypted)
+- Escalation Contact: Alex Mercer, Apex Event Security Corp
+- Notes: Hold credentialed press at East Plaza staging until 14:30 clearance.
