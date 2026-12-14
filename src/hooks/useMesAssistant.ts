@@ -886,12 +886,12 @@ export function useMesAssistant() {
     [accessToken]
   );
 
-  const snoozeReminderToTomorrow = useCallback(
-    async (item: ReminderItem) => {
+  const rescheduleReminder = useCallback(
+    async (item: ReminderItem, dueDate: string, dueTime: string) => {
       const updated: ReminderItem = {
         ...item,
-        dueDate: todayDateKey(1),
-        dueTime: item.dueTime || '09:00',
+        dueDate: dueDate.trim(),
+        dueTime: dueTime.trim(),
       };
 
       setReminders((prev) => prev.map((r) => (r.id === item.id ? updated : r)));
@@ -901,47 +901,11 @@ export function useMesAssistant() {
           const synced = await updateGoogleReminder(accessToken, updated);
           setReminders((prev) => prev.map((r) => (r.id === item.id ? synced : r)));
         } catch (err) {
-          setSyncError(err instanceof Error ? err.message : 'Could not snooze reminder.');
+          setSyncError(
+            err instanceof Error ? err.message : 'Could not update reminder date.'
+          );
           setReminders((prev) => prev.map((r) => (r.id === item.id ? item : r)));
         }
-      }
-    },
-    [accessToken]
-  );
-
-  const addQuickReminder = useCallback(
-    async (title: string, dueDate = todayDateKey(0), dueTime = '') => {
-      const clean = title.trim();
-      if (!clean) return;
-      try {
-        if (accessToken) {
-          const created = await createGoogleReminder(accessToken, {
-            title: clean,
-            notes: '',
-            dueDate,
-            dueTime,
-            urgency: 'normal',
-          });
-          setReminders((prev) => [created, ...prev]);
-        } else {
-          setReminders((prev) => [
-            {
-              id: makeId('demo_rem'),
-              title: clean,
-              notes: '',
-              dueDate,
-              dueTime,
-              urgency: 'normal',
-              status: 'needsAction',
-              completedAt: '',
-              source: 'local',
-              createdAt: new Date().toISOString(),
-            },
-            ...prev,
-          ]);
-        }
-      } catch (err) {
-        setSyncError(err instanceof Error ? err.message : 'Could not add reminder.');
       }
     },
     [accessToken]
@@ -1030,8 +994,7 @@ export function useMesAssistant() {
     confirmReminderProposal,
     dismissReminderProposal,
     toggleReminder,
-    snoozeReminderToTomorrow,
-    addQuickReminder,
+    rescheduleReminder,
     removeReminder,
     toggleBriefPin,
     deleteBrief,

@@ -1,19 +1,17 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Check,
-  Clock,
   ExternalLink,
   MapPin,
-  Plus,
   RefreshCw,
   Trash2,
 } from 'lucide-react';
 import {
   formatFriendlyDate,
-  todayDateKey,
   type CalendarEvent,
   type ReminderItem,
 } from '../types/mes';
+import { ReminderRow } from './ReminderRow';
 
 interface CalendarRemindersViewProps {
   events: CalendarEvent[];
@@ -22,8 +20,7 @@ interface CalendarRemindersViewProps {
   syncing: boolean;
   onRefreshSync: () => Promise<void>;
   onToggleReminder: (item: ReminderItem) => Promise<void>;
-  onSnoozeReminder: (item: ReminderItem) => Promise<void>;
-  onAddReminder: (title: string, dueDate: string, dueTime: string) => Promise<void>;
+  onRescheduleReminder: (item: ReminderItem, dueDate: string, dueTime: string) => Promise<void>;
   onDeleteReminder: (item: ReminderItem) => Promise<void>;
 }
 
@@ -34,14 +31,9 @@ export function CalendarRemindersView({
   syncing,
   onRefreshSync,
   onToggleReminder,
-  onSnoozeReminder,
-  onAddReminder,
+  onRescheduleReminder,
   onDeleteReminder,
 }: CalendarRemindersViewProps) {
-  const [newTitle, setNewTitle] = useState('');
-  const [newDate, setNewDate] = useState(todayDateKey(0));
-  const [newTime, setNewTime] = useState('');
-  const [adding, setAdding] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
 
   const groupedEvents = useMemo(() => {
@@ -72,19 +64,6 @@ export function CalendarRemindersView({
     [reminders]
   );
 
-  async function handleAdd(e: FormEvent) {
-    e.preventDefault();
-    if (!newTitle.trim() || adding) return;
-    setAdding(true);
-    try {
-      await onAddReminder(newTitle, newDate, newTime);
-      setNewTitle('');
-      setNewTime('');
-    } finally {
-      setAdding(false);
-    }
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -96,7 +75,7 @@ export function CalendarRemindersView({
             Calendar &amp; Reminders
           </h1>
           <p className="text-xs text-slate-600 mt-1">
-            Next 14 days from Google Calendar alongside your active and completed Reminders
+            Next 14 days from Google Calendar alongside your Reminders (add new ones by messaging Mes)
           </p>
         </div>
 
@@ -126,7 +105,7 @@ export function CalendarRemindersView({
 
           {groupedEvents.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">
-              No upcoming events in the next 14 days. Text Mes a meeting to propose and add one.
+              No upcoming events in the next 14 days. Message Mes to propose and add one.
             </div>
           ) : (
             <div className="divide-y divide-slate-200">
@@ -156,7 +135,7 @@ export function CalendarRemindersView({
                                 {ev.title}
                               </p>
                               {ev.addedByMes && (
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-medium">
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
                                   Added by Mes
                                 </span>
                               )}
@@ -181,7 +160,7 @@ export function CalendarRemindersView({
                             target="_blank"
                             rel="noopener noreferrer"
                             title="Open in Google Calendar"
-                            className="p-1.5 text-slate-400 hover:text-blue-700 shrink-0"
+                            className="p-1.5 text-slate-400 hover:text-indigo-700 shrink-0"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
@@ -195,110 +174,38 @@ export function CalendarRemindersView({
           )}
         </section>
 
-        {/* RIGHT: REMINDERS MANAGER (5 cols) */}
+        {/* RIGHT: REMINDERS MANAGER (5 cols — no manual add box; tap date pill to amend) */}
         <section className="lg:col-span-5 mes-card rounded-2xl overflow-hidden">
           <div className="mes-card-header px-5 py-3.5 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">
-              Reminders {isConnected ? '(Google Tasks)' : ''}
-            </h2>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Reminders {isConnected ? '(Google Tasks)' : ''}
+              </h2>
+              <p className="text-xs text-slate-500">
+                Tap any date pill to reschedule
+              </p>
+            </div>
             <span className="text-xs font-mono font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
               {activeReminders.length} active
             </span>
           </div>
 
-          {/* Add Reminder Form */}
-          <form onSubmit={handleAdd} className="p-4 bg-slate-50 border-b border-slate-200 space-y-2">
-            <input
-              type="text"
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Add a reminder..."
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-700"
-            />
-            <div className="flex items-center gap-2">
-              <input
-                type="date"
-                value={newDate}
-                onChange={(e) => setNewDate(e.target.value)}
-                className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
-              />
-              <input
-                type="time"
-                value={newTime}
-                onChange={(e) => setNewTime(e.target.value)}
-                className="w-28 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
-              />
-              <button
-                type="submit"
-                disabled={adding || !newTitle.trim()}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 cursor-pointer disabled:opacity-50"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add</span>
-              </button>
-            </div>
-          </form>
-
-          {/* Active List */}
           {activeReminders.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-500">
-              No active reminders.
+              No active reminders. Text Mes in Desk to create one.
             </div>
           ) : (
-            <div className="divide-y divide-slate-200">
+            <div className="divide-y divide-slate-200/80">
               {activeReminders.map((r) => (
-                <div
+                <ReminderRow
                   key={r.id}
-                  className="px-4 py-3 hover:bg-slate-50/70 transition-colors flex items-start justify-between gap-2.5"
-                >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => void onToggleReminder(r)}
-                      aria-label={`Complete "${r.title}"`}
-                      className="mt-0.5 w-4 h-4 rounded-full border border-slate-400 hover:border-slate-900 shrink-0 cursor-pointer"
-                    />
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="text-sm font-medium text-slate-900">{r.title}</p>
-                      {r.notes && (
-                        <p className="text-xs text-slate-500 line-clamp-2">{r.notes}</p>
-                      )}
-                      <div className="flex items-center gap-2 text-xs text-slate-500">
-                        {r.dueDate && (
-                          <span className="font-mono">
-                            {formatFriendlyDate(r.dueDate)}
-                            {r.dueTime ? ` ${r.dueTime}` : ''}
-                          </span>
-                        )}
-                        {r.urgency === 'urgent' && (
-                          <span className="text-red-700 font-semibold">Urgent</span>
-                        )}
-                        {r.urgency === 'high' && (
-                          <span className="text-amber-700 font-semibold">Priority</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void onSnoozeReminder(r)}
-                      title="Snooze to tomorrow"
-                      className="p-1.5 text-slate-400 hover:text-slate-900 rounded hover:bg-slate-100 cursor-pointer"
-                    >
-                      <Clock className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteReminder(r)}
-                      title="Delete reminder"
-                      className="p-1.5 text-slate-400 hover:text-red-600 rounded hover:bg-slate-100 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
+                  reminder={r}
+                  showNotes
+                  showDelete
+                  onToggle={onToggleReminder}
+                  onReschedule={onRescheduleReminder}
+                  onDelete={onDeleteReminder}
+                />
               ))}
             </div>
           )}
@@ -309,7 +216,7 @@ export function CalendarRemindersView({
               <button
                 type="button"
                 onClick={() => setShowCompleted((v) => !v)}
-                className="w-full px-4 py-2.5 text-xs font-medium text-slate-500 hover:text-slate-800 bg-slate-50 flex items-center justify-between cursor-pointer"
+                className="w-full px-5 py-3 text-xs font-medium text-slate-500 hover:text-slate-800 bg-slate-50 flex items-center justify-between cursor-pointer"
               >
                 <span>Completed ({completedReminders.length})</span>
                 <span>{showCompleted ? 'Hide' : 'Show'}</span>
@@ -320,7 +227,7 @@ export function CalendarRemindersView({
                   {completedReminders.slice(0, 20).map((r) => (
                     <div
                       key={r.id}
-                      className="px-4 py-2.5 flex items-center justify-between gap-2.5 opacity-65"
+                      className="px-5 py-3 flex items-center justify-between gap-2.5 opacity-65"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <button
@@ -339,7 +246,7 @@ export function CalendarRemindersView({
                         type="button"
                         onClick={() => void onDeleteReminder(r)}
                         aria-label="Delete completed reminder"
-                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                        className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

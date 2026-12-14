@@ -218,8 +218,7 @@ function MesWorkspace() {
             onConfirmReminder={mes.confirmReminderProposal}
             onDismissReminder={mes.dismissReminderProposal}
             onToggleReminder={mes.toggleReminder}
-            onSnoozeReminder={mes.snoozeReminderToTomorrow}
-            onAddQuickReminder={(title) => mes.addQuickReminder(title)}
+            onRescheduleReminder={mes.rescheduleReminder}
             onRefreshSync={mes.refreshSync}
             onNavigate={(view) => setActiveView(view)}
           />
@@ -245,8 +244,7 @@ function MesWorkspace() {
             syncing={mes.syncing}
             onRefreshSync={mes.refreshSync}
             onToggleReminder={mes.toggleReminder}
-            onSnoozeReminder={mes.snoozeReminderToTomorrow}
-            onAddReminder={mes.addQuickReminder}
+            onRescheduleReminder={mes.rescheduleReminder}
             onDeleteReminder={mes.removeReminder}
           />
         )}
