@@ -1,0 +1,220 @@
+import type { GoogleUserProfile } from '../types/mes';
+
+export const GOOGLE_SCOPES = [
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/tasks',
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/userinfo.profile',
+].join(' ');
+
+const SESSION_TOKEN_KEY = 'mes.googleAuthSession.v1';
+
+interface StoredAuthSession {
+  accessToken: string;
+  expiresAt: number;
+  clientId: string;
+  profile: GoogleUserProfile | null;
+}
+
+interface GisTokenResponse {
+  access_token?: string;
+  expires_in?: number;
+  error?: string;
+  error_description?: string;
+}
+
+interface GisTokenClient {
+  requestAccessToken: (overrideConfig?: { prompt?: string }) => void;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        oauth2?: {
+          initTokenClient: (config: {
+            client_id: string;
+            scope: string;
+            callback: (response: GisTokenResponse) => void;
+            error_callback?: (error: { type?: string; message?: string }) => void;
+          }) => GisTokenClient;
+          revoke: (token: string, done?: () => void) => void;
+        };
+      };
+    };
+  }
+}
+
+let gisLoadPromise: Promise<void> | null = null;
+
+export function loadGoogleIdentityScript(): Promise<void> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('Browser environment required for Google Sign-In.'));
+  }
+  if (window.google?.accounts?.oauth2) {
+    return Promise.resolve();
+  }
+  if (gisLoadPromise) return gisLoadPromise;
+
+  gisLoadPromise = new Promise((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]'
+    );
+    if (existing) {
+      const check = () => {
+        if (window.google?.accounts?.oauth2) {
+          resolve();
+        } else {
+          setTimeout(check, 100);
+        }
+      };
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener(
+        'error',
+        () => reject(new Error('Failed to load Google Sign-In script.')),
+        { once: true }
+      );
+      setTimeout(check, 150);
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      gisLoadPromise = null;
+      reject(new Error('Failed to load Google Sign-In script. Check your network connection.'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return gisLoadPromise;
+}
+
+export async function fetchGoogleUserProfile(
+  accessToken: string
+): Promise<GoogleUserProfile | null> {
+  try {
+    const res = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      email?: string;
+      name?: string;
+      picture?: string;
+    };
+    if (!data.email) return null;
+    return {
+      email: data.email,
+      name: data.name || data.email,
+      picture: data.picture,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function readCachedGoogleSession(expectedClientId: string): StoredAuthSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_TOKEN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredAuthSession>;
+    if (
+      !parsed.accessToken ||
+      !parsed.expiresAt ||
+      parsed.clientId !== expectedClientId ||
+      Date.now() > parsed.expiresAt - 60_000
+    ) {
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+      return null;
+    }
+    return {
+      accessToken: parsed.accessToken,
+      expiresAt: parsed.expiresAt,
+      clientId: parsed.clientId,
+      profile: parsed.profile ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearCachedGoogleSession(): void {
+  try {
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export async function requestGoogleAccessToken(
+  clientId: string,
+  prompt: '' | 'consent' | 'select_account' = ''
+): Promise<StoredAuthSession> {
+  const trimmed = clientId.trim();
+  if (!trimmed) {
+    throw new Error('Google OAuth Client ID is required before signing in.');
+  }
+
+  await loadGoogleIdentityScript();
+
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!oauth2) {
+    throw new Error('Google Identity Services failed to initialize.');
+  }
+
+  const tokenResp = await new Promise<GisTokenResponse>((resolve, reject) => {
+    const client = oauth2.initTokenClient({
+      client_id: trimmed,
+      scope: GOOGLE_SCOPES,
+      callback: (resp) => {
+        if (resp.error) {
+          reject(new Error(resp.error_description || resp.error));
+        } else if (!resp.access_token) {
+          reject(new Error('Google did not return an access token.'));
+        } else {
+          resolve(resp);
+        }
+      },
+      error_callback: (err) => {
+        reject(new Error(err.message || err.type || 'Google sign-in popup closed or blocked.'));
+      },
+    });
+    client.requestAccessToken({ prompt });
+  });
+
+  const accessToken = tokenResp.access_token!;
+  const expiresInSec = Number(tokenResp.expires_in) || 3500;
+  const expiresAt = Date.now() + expiresInSec * 1000;
+  const profile = await fetchGoogleUserProfile(accessToken);
+
+  const session: StoredAuthSession = {
+    accessToken,
+    expiresAt,
+    clientId: trimmed,
+    profile,
+  };
+
+  try {
+    sessionStorage.setItem(SESSION_TOKEN_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage errors
+  }
+
+  return session;
+}
+
+export function revokeGoogleSession(accessToken: string | null): void {
+  clearCachedGoogleSession();
+  if (accessToken && window.google?.accounts?.oauth2) {
+    try {
+      window.google.accounts.oauth2.revoke(accessToken);
+    } catch {
+      // Ignore revoke errors
+    }
+  }
+}

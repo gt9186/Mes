@@ -1,17 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
-import type { SearchDocKind, SearchDocument } from '../hooks/useGlobalSearch';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Bell,
+  BookOpen,
+  Calendar,
+  FileText,
+  Search,
+  Users,
+  X,
+} from 'lucide-react';
+import type { SearchDocKind, SearchDocument, SearchHit } from '../hooks/useGlobalSearch';
 
 interface GlobalSearchModalProps {
   open: boolean;
   onClose: () => void;
-  searchAll: (
-    queryText: string,
-    filterKind?: 'all' | SearchDocKind
-  ) => Array<SearchDocument & { score: number }>;
+  searchAll: (query: string, limit?: number) => SearchHit[];
   totalIndexed: number;
   onSelectResult: (doc: SearchDocument) => void;
 }
+
+const KIND_META: Record<SearchDocKind, { label: string; icon: typeof FileText }> = {
+  brief: { label: 'Brief', icon: BookOpen },
+  entity: { label: 'Entity', icon: Users },
+  file: { label: 'File', icon: FileText },
+  event: { label: 'Calendar', icon: Calendar },
+  reminder: { label: 'Reminder', icon: Bell },
+};
 
 export function GlobalSearchModal({
   open,
@@ -20,58 +33,50 @@ export function GlobalSearchModal({
   totalIndexed,
   onSelectResult,
 }: GlobalSearchModalProps) {
-  const [queryText, setQueryText] = useState('');
-  const [filterKind, setFilterKind] = useState<'all' | SearchDocKind>('all');
+  const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setQueryText('');
-    setFilterKind('all');
-    const timer = setTimeout(() => inputRef.current?.focus(), 20);
-    return () => clearTimeout(timer);
+    setQuery('');
+    const t = setTimeout(() => inputRef.current?.focus(), 20);
+    return () => clearTimeout(t);
   }, [open]);
 
   useEffect(() => {
     if (!open) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
     }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
   }, [open, onClose]);
-
-  const results = useMemo(
-    () => searchAll(queryText, filterKind),
-    [searchAll, queryText, filterKind]
-  );
 
   if (!open) return null;
 
+  const hits = query.trim() ? searchAll(query, 15) : [];
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 flex items-start justify-center pt-[10vh] px-4"
+      className="fixed inset-0 z-50 bg-slate-900/40 flex items-start justify-center pt-[12vh] px-4"
       role="dialog"
       aria-modal="true"
       aria-label="Global workspace search"
       onClick={onClose}
     >
       <div
+        className="w-full max-w-xl bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl bg-white border border-slate-200 rounded-lg overflow-hidden shadow-xl"
       >
         <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-3">
           <Search className="w-4 h-4 text-slate-400 shrink-0" />
           <input
             ref={inputRef}
             type="search"
-            value={queryText}
-            onChange={(e) => setQueryText(e.target.value)}
-            placeholder={`Search ${totalIndexed} records (people, companies, tasks, meetings, notes, vault)...`}
-            className="flex-1 text-sm bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={`Search ${totalIndexed} briefs, people, kept files, calendar & reminders...`}
+            className="flex-1 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
           />
           <button
             type="button"
@@ -83,66 +88,44 @@ export function GlobalSearchModal({
           </button>
         </div>
 
-        <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { id: 'all', label: 'All' },
-              { id: 'entity', label: 'Entities' },
-              { id: 'task', label: 'Tasks' },
-              { id: 'meeting', label: 'Schedule' },
-              { id: 'note', label: 'Notes' },
-              { id: 'vault', label: 'Vault' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilterKind(tab.id)}
-              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
-                filterKind === tab.id
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-200/70'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
         <div className="max-h-[55vh] overflow-y-auto divide-y divide-slate-100">
-          {!queryText.trim() ? (
-            <div className="p-8 text-center text-xs text-slate-500">
-              Type a name, company, venue zone, briefing, or keyword to jump directly to any record.
+          {!query.trim() ? (
+            <div className="px-4 py-8 text-center text-xs text-slate-500">
+              Type a person, organization, gate, radio channel, event, or filename.
             </div>
-          ) : results.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">
-              No matches for &ldquo;{queryText.trim()}&rdquo;.
+          ) : hits.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-slate-500">
+              No matches for &ldquo;{query}&rdquo;.
             </div>
           ) : (
-            results.map((doc) => (
-              <button
-                key={doc.id}
-                type="button"
-                onClick={() => {
-                  onSelectResult(doc);
-                  onClose();
-                }}
-                className="w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors flex items-start justify-between gap-3 cursor-pointer"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <p className="text-sm font-medium text-slate-900 truncate">
-                    {doc.title}
-                  </p>
-                  <p className="text-xs text-slate-500 truncate">{doc.subtitle}</p>
-                  {doc.body && (
-                    <p className="text-xs text-slate-600 line-clamp-1">{doc.body}</p>
-                  )}
-                </div>
-                <span className="text-xs font-medium text-blue-700 shrink-0">
-                  Jump
-                </span>
-              </button>
-            ))
+            hits.map((hit) => {
+              const meta = KIND_META[hit.kind];
+              const Icon = meta.icon;
+              return (
+                <button
+                  key={hit.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectResult(hit);
+                    onClose();
+                  }}
+                  className="w-full px-4 py-3 text-left hover:bg-slate-50 flex items-start gap-3 cursor-pointer"
+                >
+                  <Icon className="w-4 h-4 text-slate-500 mt-0.5 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-medium text-slate-900 truncate">
+                        {hit.title}
+                      </p>
+                      <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                        {meta.label}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 truncate">{hit.subtitle}</p>
+                  </div>
+                </button>
+              );
+            })
           )}
         </div>
       </div>

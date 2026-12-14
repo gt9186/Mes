@@ -1,15 +1,12 @@
 {
-  "name": "react-example",
+  "name": "mes-assistant",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port 3000 --host 0.0.0.0",
     "build": "vite build",
-    "encrypt-dist": "node scripts/encrypt-dist.mjs",
-    "build:encrypted": "vite build && node scripts/encrypt-dist.mjs --require",
     "preview": "vite preview --port 3000 --host 0.0.0.0",
-    "process-inbox": "node scripts/process-inbox.mjs",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit"
   },

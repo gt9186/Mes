@@ -1,70 +1,65 @@
-export type TaskPriority = 'critical' | 'high' | 'medium' | 'low';
-export type TaskStatus = 'pending' | 'in_progress' | 'blocked' | 'completed';
-export type MeetingStatus = 'scheduled' | 'completed' | 'cancelled';
-
-export type IntelCategory =
+export type KnowledgeCategory =
   | 'vip_access'
   | 'perimeter'
   | 'vendor'
   | 'incident'
   | 'briefing'
   | 'general';
-export type IntelUrgency = 'urgent' | 'attention' | 'routine';
 
-export type VaultItemKind = 'link' | 'file';
+export type ReminderUrgency = 'urgent' | 'high' | 'normal';
+export type ReminderStatus = 'needsAction' | 'completed';
 export type EntityKind = 'person' | 'corporation';
 
-export interface TaskItem {
+export interface CalendarEvent {
   id: string;
   title: string;
-  details: string;
-  priority: TaskPriority;
-  status: TaskStatus;
-  venueZone: string;
-  assignee: string;
-  dueDate: string;
-  dueTime: string;
-  createdAt: string;
-}
-
-export interface MeetingItem {
-  id: string;
-  title: string;
-  dateKey: string;
-  startTime: string;
-  endTime: string;
+  dateKey: string; // YYYY-MM-DD in local time
+  startTime: string; // HH:MM or '' for all-day
+  endTime: string; // HH:MM or ''
+  isAllDay: boolean;
   location: string;
-  participants: string;
-  agenda: string;
-  status: MeetingStatus;
+  description: string;
+  attendees: string[];
+  htmlLink: string;
+  addedByMes: boolean;
+}
+
+export interface ReminderItem {
+  id: string;
+  title: string;
+  notes: string;
+  dueDate: string; // YYYY-MM-DD or ''
+  dueTime: string; // HH:MM or ''
+  urgency: ReminderUrgency;
+  status: ReminderStatus;
+  completedAt: string;
+  source: 'google_tasks' | 'local';
   createdAt: string;
 }
 
-export interface IntelLogItem {
+export interface KnowledgeBrief {
   id: string;
-  headline: string;
+  title: string;
   summary: string;
-  category: IntelCategory;
-  urgency: IntelUrgency;
-  source: string;
+  category: KnowledgeCategory;
   pinned: boolean;
+  sourceLabel: string;
   createdAt: string;
 }
 
-export interface VaultItem {
+export interface KeptFile {
   id: string;
-  kind: VaultItemKind;
+  kind: 'file' | 'link';
   title: string;
   summary: string;
   url: string;
-  originalPath: string;
+  driveFileId: string;
   fileName: string;
   mimeType: string;
   fileSize: number;
   contentExcerpt: string;
-  category: IntelCategory;
+  category: KnowledgeCategory;
   pinned: boolean;
-  sourceDropFile: string;
   createdAt: string;
 }
 
@@ -87,31 +82,71 @@ export interface EntityRelation {
   createdAt: string;
 }
 
-export interface InboxHistoryItem {
+export interface ProposedCalendarEvent {
   id: string;
-  sourceFile: string;
-  processedAt: string;
-  summary: string;
-  extractedCounts: {
-    tasks: number;
-    meetings: number;
-    intelLogs: number;
-    links: number;
-    entities: number;
-  };
+  title: string;
+  dateKey: string;
+  startTime: string;
+  endTime: string;
+  location: string;
+  attendees: string;
+  notes: string;
+  status: 'pending' | 'added' | 'dismissed';
+  calendarEventId?: string;
+  htmlLink?: string;
 }
 
-export interface MesStore {
+export interface ProposedReminder {
+  id: string;
+  title: string;
+  notes: string;
+  dueDate: string;
+  dueTime: string;
+  urgency: ReminderUrgency;
+  status: 'pending' | 'added' | 'dismissed';
+  taskId?: string;
+}
+
+export interface ChatAttachmentMeta {
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  driveFileId?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'mes';
+  text: string;
+  attachment?: ChatAttachmentMeta;
+  createdAt: string;
+  calendarProposals?: ProposedCalendarEvent[];
+  reminderProposals?: ProposedReminder[];
+  savedBriefTitles?: string[];
+  savedEntityNames?: string[];
+  savedFileName?: string;
+  citations?: string[];
+}
+
+export interface KnowledgeBaseStore {
   version: number;
   updatedAt: string;
-  lastProcessedAt: string;
-  tasks: TaskItem[];
-  meetings: MeetingItem[];
-  intelLogs: IntelLogItem[];
-  vaultItems: VaultItem[];
+  briefs: KnowledgeBrief[];
+  keptFiles: KeptFile[];
   entities: EntityItem[];
   entityRelations: EntityRelation[];
-  inboxHistory: InboxHistoryItem[];
+  messages: ChatMessage[];
+}
+
+export interface GoogleUserProfile {
+  email: string;
+  name: string;
+  picture?: string;
+}
+
+export function makeId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
 export function safeHttpUrl(value: string): string {
@@ -128,187 +163,57 @@ export function safeHttpUrl(value: string): string {
   }
 }
 
-/**
- * Ensures relative asset paths under originals/ cannot traverse directories or inject schemes.
- */
-export function safeOriginalAssetUrl(originalPath: string): string {
-  const clean = (originalPath || '').trim().replace(/^\/+/, '');
-  if (!clean || clean.includes('..') || !clean.startsWith('originals/')) {
-    return '';
-  }
-  return `./${clean}`;
+export function todayDateKey(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
-export function todayDateKey(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+export function formatLocalDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
-export function normalizeGitHubRepoUrl(raw: string): string {
-  const safe = safeHttpUrl(raw);
-  if (!safe) return '';
-  try {
-    const u = new URL(safe);
-    if (u.hostname !== 'github.com' && u.hostname !== 'www.github.com') {
-      return '';
-    }
-    const parts = u.pathname.split('/').filter(Boolean);
-    if (parts.length < 2) return '';
-    return `https://github.com/${parts[0]}/${parts[1]}`;
-  } catch {
-    return '';
-  }
+export function formatLocalTime(date: Date): string {
+  const h = String(date.getHours()).padStart(2, '0');
+  const m = String(date.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
 }
 
-export function detectGitHubRepoUrl(savedUrl: string): string {
-  const savedClean = normalizeGitHubRepoUrl(savedUrl);
-  if (savedClean) return savedClean;
-
-  const envUrl = normalizeGitHubRepoUrl(
-    (import.meta.env.VITE_GITHUB_REPO_URL as string | undefined) || ''
-  );
-  if (envUrl) return envUrl;
-
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    if (host.endsWith('.github.io')) {
-      const owner = host.replace(/\.github\.io$/, '');
-      const segments = window.location.pathname.split('/').filter(Boolean);
-      const repo = segments[0] || `${owner}.github.io`;
-      return `https://github.com/${owner}/${repo}`;
-    }
-  }
-
-  return '';
+export function formatFriendlyDate(dateKey: string): string {
+  if (!dateKey) return 'No date';
+  const today = todayDateKey(0);
+  const tomorrow = todayDateKey(1);
+  if (dateKey === today) return 'Today';
+  if (dateKey === tomorrow) return 'Tomorrow';
+  const parsed = new Date(`${dateKey}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return dateKey;
+  return parsed.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
-export function buildGitHubLinks(repoUrl: string) {
-  const clean = normalizeGitHubRepoUrl(repoUrl);
-  if (!clean) {
-    return {
-      configured: false,
-      repoUrl: '',
-      uploadInboxUrl: 'https://github.com',
-      newFileInboxUrl: 'https://github.com',
-      actionsUrl: 'https://github.com',
-    };
-  }
-  return {
-    configured: true,
-    repoUrl: clean,
-    uploadInboxUrl: `${clean}/upload/main/inbox`,
-    newFileInboxUrl: `${clean}/new/main/inbox`,
-    actionsUrl: `${clean}/actions/workflows/cron-publish.yml`,
+export function downloadKnowledgeBaseBackup(
+  store: KnowledgeBaseStore,
+  reminders: ReminderItem[],
+  events: CalendarEvent[]
+) {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    knowledgeBase: store,
+    remindersSnapshot: reminders,
+    calendarSnapshot: events,
   };
-}
-
-export function buildGoogleCalendarUrl(params: {
-  title: string;
-  dateKey: string;
-  startTime?: string;
-  endTime?: string;
-  details?: string;
-  location?: string;
-}): string {
-  const dateCompact = params.dateKey.replace(/-/g, '');
-  let datesParam: string;
-  if (params.startTime && /^\d{2}:\d{2}$/.test(params.startTime)) {
-    const startCompact = `${dateCompact}T${params.startTime.replace(':', '')}00`;
-    const endRaw =
-      params.endTime && /^\d{2}:\d{2}$/.test(params.endTime)
-        ? params.endTime
-        : params.startTime;
-    const endCompact = `${dateCompact}T${endRaw.replace(':', '')}00`;
-    datesParam = `${startCompact}/${endCompact}`;
-  } else {
-    datesParam = `${dateCompact}/${dateCompact}`;
-  }
-
-  const query = new URLSearchParams({
-    action: 'TEMPLATE',
-    text: params.title,
-    dates: datesParam,
-  });
-  if (params.details) query.set('details', params.details);
-  if (params.location) query.set('location', params.location);
-
-  return `https://calendar.google.com/calendar/render?${query.toString()}`;
-}
-
-function escapeIcsText(value: string): string {
-  return value
-    .replace(/\\/g, '\\\\')
-    .replace(/\n/g, '\\n')
-    .replace(/,/g, '\\,')
-    .replace(/;/g, '\\;');
-}
-
-export function downloadCalendarIcs(params: {
-  id: string;
-  title: string;
-  dateKey: string;
-  startTime?: string;
-  endTime?: string;
-  details?: string;
-  location?: string;
-}) {
-  const dateCompact = params.dateKey.replace(/-/g, '');
-  const hasTime = Boolean(params.startTime && /^\d{2}:\d{2}$/.test(params.startTime));
-  const dtStart = hasTime
-    ? `DTSTART:${dateCompact}T${params.startTime!.replace(':', '')}00`
-    : `DTSTART;VALUE=DATE:${dateCompact}`;
-  const endTime =
-    params.endTime && /^\d{2}:\d{2}$/.test(params.endTime)
-      ? params.endTime
-      : params.startTime || '09:30';
-  const dtEnd = hasTime
-    ? `DTEND:${dateCompact}T${endTime.replace(':', '')}00`
-    : `DTEND;VALUE=DATE:${dateCompact}`;
-
-  const nowStamp = new Date()
-    .toISOString()
-    .replace(/[-:]/g, '')
-    .replace(/\.\d{3}Z$/, 'Z');
-
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Mes Assistant//EN',
-    'BEGIN:VEVENT',
-    `UID:${params.id}@mes.local`,
-    `DTSTAMP:${nowStamp}`,
-    dtStart,
-    dtEnd,
-    `SUMMARY:${escapeIcsText(params.title)}`,
-    params.location ? `LOCATION:${escapeIcsText(params.location)}` : '',
-    params.details ? `DESCRIPTION:${escapeIcsText(params.details)}` : '',
-    'END:VEVENT',
-    'END:VCALENDAR',
-  ].filter(Boolean);
-
-  const blob = new Blob([lines.join('\r\n')], {
-    type: 'text/calendar;charset=utf-8',
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8',
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${params.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'event'}.ics`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
-export function downloadStoreJsonBackup(store: MesStore) {
-  const json = JSON.stringify(store, null, 2);
-  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `mes-store-backup-${todayDateKey()}.json`;
+  a.download = `mes-backup-${todayDateKey()}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

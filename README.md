@@ -1,31 +1,22 @@
-# Mes — Event Security Command (Static GitHub Pages Edition)
+# Mes — Event Security Executive Assistant
 
-A $0, zero-server personal assistant dashboard running 100% on **GitHub Pages** and **GitHub Actions**.
+A \$0, zero-server personal executive assistant hosted on **GitHub Pages** that stays 100% private by storing your Knowledge Base and kept files inside your own **Google Drive** while syncing live with **Google Calendar** and **Google Tasks**.
 
 ## How It Works
 
-1. **Drop notes or files into `inbox/`**: From your phone or desktop browser, upload `.md`, `.txt`, PDFs, or images into `inbox/` on GitHub.
-2. **Automated Batch Processing (`.github/workflows/cron-publish.yml`)**:
-   - Runs automatically whenever you commit to `inbox/`, every 6 hours on schedule (`0 */6 * * *`), or whenever you click **Run workflow**.
-   - Runs `scripts/process-inbox.mjs` with `gemini-4-hydrogen` (`GEMINI_API_KEY` secret) to summarize drops and extract tasks, meetings, notes, links, entities, and entity relationships into `public/data/store.json`.
-   - Moves processed original files from `inbox/` to `vault/originals/`, commits updates back to `main`, copies `vault/originals/` to `public/originals/`, builds `dist/`, and publishes to GitHub Pages.
-3. **Read-Only Dashboard**: Browse Today, Tasks, Schedule (with Google Calendar & `.ics` exports), Entities & Search (`MiniSearch`), and Notes & Vault (with inline previews/downloads of original files).
+1. **Text Mes or Drop Files Right Inside the App**: Send field notes, schedule changes, reminders, PDFs, or images directly in **Desk & Mes** — never leave the app.
+2. **Instant Gemini Cleansing & Q&A**: Mes cleans messy notes into structured **Knowledge Base** briefs, links **People & Organizations**, archives kept files privately in your Google Drive (`Mes Assistant/Mes Kept Files/`), and answers questions from your Knowledge Base.
+3. **Two-Way Google Calendar Sync**: Pulls Today's Schedule and the next 14 days directly from Google Calendar, and proposes 1-tap confirmation cards whenever a meeting is mentioned in your notes.
+4. **Google Tasks Reminders**: Reframed as personal **Reminders** with check-off, snooze, and native phone alerts via Google Tasks.
 
-## Required GitHub Repository Settings
+## One-Time Free Setup (No Billing Required)
 
-1. **Add Gemini API Key Secret**:
-   - Open **Settings → Secrets and variables → Actions → New repository secret**.
-   - Name: `GEMINI_API_KEY`
-   - Value: your Gemini API key (free tier supported).
-2. **Add Vault Passphrase Secret (AES-256-GCM Lock Screen)**:
-   - Open **Settings → Secrets and variables → Actions → New repository secret**.
-   - Name: `MES_PASSPHRASE`
-   - Value: a strong passphrase used at build time to encrypt `dist/data/store.json` and all files in `dist/originals/` with PBKDF2-SHA256 + AES-256-GCM. The workflow fails closed if `MES_PASSPHRASE` is missing so plaintext is never published to GitHub Pages.
-3. **Enable GitHub Pages via Actions**:
-   - Open **Settings → Pages → Build and deployment**.
-   - Set **Source** to **GitHub Actions**.
-4. **Confirm Workflow Write Permissions**:
-   - Open **Settings → Actions → General → Workflow permissions**.
-   - Select **Read and write permissions** so the workflow can commit `public/data/store.json` and `vault/originals/` back to `main`.
-5. **Link the "Drop to Inbox" Button (optional)**:
-   - When hosted on `https://<username>.github.io/<repo>/`, Mes auto-detects your GitHub upload link (`https://github.com/<username>/<repo>/upload/main/inbox`). You can also customize your repository URL under **Settings** in the app.
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project (no billing account needed) and enable:
+   - **Google Calendar API**
+   - **Google Tasks API**
+   - **Google Drive API**
+2. Under **APIs & Services → OAuth consent screen**, choose **External**, set your email as a **Test user** (keeps it private to you without Google verification!).
+3. Under **Credentials → Create Credentials → OAuth client ID → Web application**, add Authorized JavaScript Origins:
+   - `https://gt9186.github.io`
+   - `http://localhost:3000` (optional for local dev)
+4. Open Mes → **Settings**, paste your **Google OAuth Client ID** and your free **Gemini API Key** (from Google AI Studio), and click **Connect Google Account**.

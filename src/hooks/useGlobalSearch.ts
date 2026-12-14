@@ -1,137 +1,142 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import MiniSearch from 'minisearch';
 import type {
+  CalendarEvent,
   EntityItem,
   EntityRelation,
-  IntelLogItem,
-  MeetingItem,
-  TaskItem,
-  VaultItem,
+  KeptFile,
+  KnowledgeBrief,
+  ReminderItem,
 } from '../types/mes';
 
-export type SearchDocKind = 'entity' | 'task' | 'meeting' | 'note' | 'vault';
+export type SearchDocKind = 'brief' | 'entity' | 'file' | 'event' | 'reminder';
 
 export interface SearchDocument {
   id: string;
   recordId: string;
   kind: SearchDocKind;
   title: string;
-  subtitle: string;
   body: string;
+  subtitle: string;
 }
 
-interface UseGlobalSearchParams {
+export interface SearchHit extends SearchDocument {
+  score: number;
+}
+
+export function useGlobalSearch(params: {
+  briefs: KnowledgeBrief[];
+  keptFiles: KeptFile[];
   entities: EntityItem[];
   entityRelations: EntityRelation[];
-  tasks: TaskItem[];
-  meetings: MeetingItem[];
-  intelLogs: IntelLogItem[];
-  vaultItems: VaultItem[];
-}
+  events: CalendarEvent[];
+  reminders: ReminderItem[];
+}) {
+  const { briefs, keptFiles, entities, entityRelations, events, reminders } = params;
 
-export function useGlobalSearch({
-  entities,
-  entityRelations,
-  tasks,
-  meetings,
-  intelLogs,
-  vaultItems,
-}: UseGlobalSearchParams) {
   const docs = useMemo<SearchDocument[]>(() => {
-    const list: SearchDocument[] = [];
     const entityById = new Map(entities.map((e) => [e.id, e]));
+    const list: SearchDocument[] = [];
+
+    for (const b of briefs) {
+      list.push({
+        id: `brief:${b.id}`,
+        recordId: b.id,
+        kind: 'brief',
+        title: b.title,
+        body: `${b.summary} ${b.category} ${b.sourceLabel}`,
+        subtitle: `Brief · ${b.sourceLabel || b.category}`,
+      });
+    }
 
     for (const e of entities) {
-      const relParts: string[] = [];
-      for (const rel of entityRelations) {
-        if (rel.sourceId === e.id) {
-          const peer = entityById.get(rel.targetId);
-          relParts.push(`${rel.relationLabel} ${peer?.name || ''} ${rel.notes}`);
-        } else if (rel.targetId === e.id) {
-          const peer = entityById.get(rel.sourceId);
-          relParts.push(`${rel.relationLabel} ${peer?.name || ''} ${rel.notes}`);
-        }
-      }
+      const relSummary = entityRelations
+        .filter((r) => r.sourceId === e.id || r.targetId === e.id)
+        .map((r) => {
+          const other = entityById.get(r.sourceId === e.id ? r.targetId : r.sourceId);
+          return `${r.relationLabel} ${other?.name || ''}`;
+        })
+        .join(' ');
 
       list.push({
         id: `entity:${e.id}`,
         recordId: e.id,
         kind: 'entity',
         title: e.name,
-        subtitle: `${e.kind === 'corporation' ? 'Corporation' : 'Person'}${e.roleOrSector ? ` · ${e.roleOrSector}` : ''}`,
-        body: `${e.notes} ${relParts.join(' ')}`.trim(),
+        body: `${e.roleOrSector} ${e.notes} ${relSummary}`,
+        subtitle: `${e.kind === 'person' ? 'Person' : 'Organization'}${e.roleOrSector ? ` · ${e.roleOrSector}` : ''}`,
       });
     }
 
-    for (const t of tasks) {
+    for (const f of keptFiles) {
       list.push({
-        id: `task:${t.id}`,
-        recordId: t.id,
-        kind: 'task',
-        title: t.title,
-        subtitle: `Task · ${t.priority} · ${t.dueDate}${t.venueZone ? ` · ${t.venueZone}` : ''}`,
-        body: `${t.details} ${t.assignee}`.trim(),
+        id: `file:${f.id}`,
+        recordId: f.id,
+        kind: 'file',
+        title: f.title,
+        body: `${f.summary} ${f.fileName} ${f.contentExcerpt} ${f.url}`,
+        subtitle: f.kind === 'link' ? 'Saved Link' : `Kept File · ${f.fileName}`,
       });
     }
 
-    for (const m of meetings) {
+    for (const ev of events) {
       list.push({
-        id: `meeting:${m.id}`,
-        recordId: m.id,
-        kind: 'meeting',
-        title: m.title,
-        subtitle: `Meeting · ${m.dateKey} ${m.startTime}${m.location ? ` · ${m.location}` : ''}`,
-        body: `${m.participants} ${m.agenda}`.trim(),
+        id: `event:${ev.id}`,
+        recordId: ev.id,
+        kind: 'event',
+        title: ev.title,
+        body: `${ev.location} ${ev.description} ${ev.attendees.join(' ')}`,
+        subtitle: `Calendar · ${ev.dateKey}${ev.startTime ? ` ${ev.startTime}` : ''}`,
       });
     }
 
-    for (const n of intelLogs) {
+    for (const r of reminders) {
       list.push({
-        id: `note:${n.id}`,
-        recordId: n.id,
-        kind: 'note',
-        title: n.headline,
-        subtitle: `Note · ${n.urgency}${n.source ? ` · ${n.source}` : ''}`,
-        body: n.summary,
-      });
-    }
-
-    for (const v of vaultItems) {
-      list.push({
-        id: `vault:${v.id}`,
-        recordId: v.id,
-        kind: 'vault',
-        title: v.title,
-        subtitle: `${v.kind === 'link' ? 'Link' : 'File'}${v.fileName ? ` · ${v.fileName}` : ''}`,
-        body: `${v.summary} ${v.url} ${v.contentExcerpt}`.trim(),
+        id: `reminder:${r.id}`,
+        recordId: r.id,
+        kind: 'reminder',
+        title: r.title,
+        body: `${r.notes} ${r.urgency}`,
+        subtitle: `Reminder${r.dueDate ? ` · ${r.dueDate}` : ''}${r.dueTime ? ` ${r.dueTime}` : ''}`,
       });
     }
 
     return list;
-  }, [entities, entityRelations, tasks, meetings, intelLogs, vaultItems]);
+  }, [briefs, keptFiles, entities, entityRelations, events, reminders]);
 
-  const miniSearch = useMemo(() => {
+  const index = useMemo(() => {
     const ms = new MiniSearch<SearchDocument>({
-      fields: ['title', 'subtitle', 'body'],
-      storeFields: ['recordId', 'kind', 'title', 'subtitle', 'body'],
+      fields: ['title', 'body', 'subtitle'],
+      storeFields: ['id', 'recordId', 'kind', 'title', 'body', 'subtitle'],
       searchOptions: {
         boost: { title: 3, subtitle: 1.5 },
-        fuzzy: 0.2,
         prefix: true,
+        fuzzy: 0.2,
       },
     });
-    ms.addAll(docs);
+    if (docs.length > 0) {
+      ms.addAll(docs);
+    }
     return ms;
   }, [docs]);
 
-  function searchAll(queryText: string, filterKind: 'all' | SearchDocKind = 'all') {
-    const q = queryText.trim();
-    if (!q) return [];
-    const results = miniSearch.search(q);
-    return results
-      .filter((r) => filterKind === 'all' || r.kind === filterKind)
-      .slice(0, 30) as unknown as Array<SearchDocument & { score: number }>;
-  }
+  const searchAll = useCallback(
+    (query: string, limit = 20): SearchHit[] => {
+      const q = query.trim();
+      if (!q) return [];
+      const hits = index.search(q).slice(0, limit);
+      return hits.map((h) => ({
+        id: String(h.id),
+        recordId: String(h.recordId),
+        kind: h.kind as SearchDocKind,
+        title: String(h.title || ''),
+        body: String(h.body || ''),
+        subtitle: String(h.subtitle || ''),
+        score: h.score,
+      }));
+    },
+    [index]
+  );
 
   return { searchAll, totalIndexed: docs.length };
 }

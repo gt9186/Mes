@@ -1,0 +1,918 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createDemoCalendarEvents,
+  createDemoKnowledgeBase,
+  createDemoReminders,
+} from '../data/demoData';
+import {
+  DEFAULT_GEMINI_MODEL,
+  processMessageInDemoMode,
+  processMessageWithGemini,
+} from '../services/geminiAssistant';
+import {
+  clearCachedGoogleSession,
+  readCachedGoogleSession,
+  requestGoogleAccessToken,
+  revokeGoogleSession,
+} from '../services/googleAuth';
+import {
+  createGoogleCalendarEvent,
+  listUpcomingCalendarEvents,
+} from '../services/googleCalendar';
+import {
+  downloadFileFromDriveVault,
+  initializeDriveVault,
+  saveKnowledgeBaseToDrive,
+  saveSettingsToDrive,
+  uploadFileToDriveVault,
+  type DriveVaultHandles,
+} from '../services/googleDrive';
+import {
+  createGoogleReminder,
+  deleteGoogleReminder,
+  listGoogleReminders,
+  updateGoogleReminder,
+} from '../services/googleTasks';
+import {
+  makeId,
+  safeHttpUrl,
+  todayDateKey,
+  type CalendarEvent,
+  type ChatMessage,
+  type EntityItem,
+  type GoogleUserProfile,
+  type KnowledgeBaseStore,
+  type ProposedCalendarEvent,
+  type ProposedReminder,
+  type ReminderItem,
+} from '../types/mes';
+
+const LS_GOOGLE_CLIENT_ID = 'mes.googleClientId.v2';
+const LS_GEMINI_API_KEY = 'mes.geminiApiKey.v2';
+const LS_GEMINI_MODEL = 'mes.geminiModel.v2';
+
+function createFreshLiveKnowledgeBase(): KnowledgeBaseStore {
+  const now = new Date().toISOString();
+  return {
+    version: 2,
+    updatedAt: now,
+    briefs: [],
+    keptFiles: [],
+    entities: [],
+    entityRelations: [],
+    messages: [
+      {
+        id: 'msg_live_welcome',
+        role: 'mes',
+        text: 'Connected to your private Google Drive vault, Google Calendar, and Google Tasks. Text me a note, schedule change, reminder, or drop a file to keep — I will organize everything for you.',
+        createdAt: now,
+      },
+    ],
+  };
+}
+
+function normalizeKnowledgeBase(raw: Partial<KnowledgeBaseStore> | null): KnowledgeBaseStore {
+  if (!raw) return createFreshLiveKnowledgeBase();
+  return {
+    version: raw.version ?? 2,
+    updatedAt: raw.updatedAt ?? new Date().toISOString(),
+    briefs: Array.isArray(raw.briefs) ? raw.briefs : [],
+    keptFiles: Array.isArray(raw.keptFiles) ? raw.keptFiles : [],
+    entities: Array.isArray(raw.entities) ? raw.entities : [],
+    entityRelations: Array.isArray(raw.entityRelations) ? raw.entityRelations : [],
+    messages: Array.isArray(raw.messages) ? raw.messages : [],
+  };
+}
+
+function upsertEntityInList(
+  entities: EntityItem[],
+  candidate: {
+    name: string;
+    kind: 'person' | 'corporation';
+    roleOrSector?: string;
+    notes?: string;
+    externalUrl?: string;
+  },
+  now: string
+): { entities: EntityItem[]; entity: EntityItem | null } {
+  const name = (candidate.name || '').trim().slice(0, 120);
+  if (name.length < 2) return { entities, entity: null };
+
+  const idx = entities.findIndex((e) => e.name.trim().toLowerCase() === name.toLowerCase());
+  const roleOrSector = (candidate.roleOrSector || '').trim().slice(0, 140);
+  const notes = (candidate.notes || '').trim().slice(0, 1200);
+  const externalUrl = safeHttpUrl(candidate.externalUrl || '');
+
+  if (idx >= 0) {
+    const existing = entities[idx];
+    const updated: EntityItem = {
+      ...existing,
+      roleOrSector: existing.roleOrSector || roleOrSector,
+      externalUrl: existing.externalUrl || externalUrl,
+      notes:
+        notes && !existing.notes.includes(notes)
+          ? existing.notes
+            ? `${existing.notes}\n${notes}`.slice(0, 2400)
+            : notes
+          : existing.notes,
+    };
+    const next = [...entities];
+    next[idx] = updated;
+    return { entities: next, entity: updated };
+  }
+
+  const created: EntityItem = {
+    id: makeId('ent'),
+    kind: candidate.kind === 'corporation' ? 'corporation' : 'person',
+    name,
+    roleOrSector,
+    notes,
+    externalUrl,
+    createdAt: now,
+  };
+  return { entities: [created, ...entities], entity: created };
+}
+
+export function useMesAssistant() {
+  const envClientId =
+    ((import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || '').trim();
+
+  const [googleClientId, setGoogleClientIdState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(LS_GOOGLE_CLIENT_ID) || envClientId;
+    } catch {
+      return envClientId;
+    }
+  });
+
+  const [geminiApiKey, setGeminiApiKeyState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(LS_GEMINI_API_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const [geminiModel, setGeminiModelState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(LS_GEMINI_MODEL) || DEFAULT_GEMINI_MODEL;
+    } catch {
+      return DEFAULT_GEMINI_MODEL;
+    }
+  });
+
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [userProfile, setUserProfile] = useState<GoogleUserProfile | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
+
+  const [store, setStore] = useState<KnowledgeBaseStore>(() => createDemoKnowledgeBase());
+  const [events, setEvents] = useState<CalendarEvent[]>(() => createDemoCalendarEvents());
+  const [reminders, setReminders] = useState<ReminderItem[]>(() => createDemoReminders());
+
+  const driveHandlesRef = useRef<DriveVaultHandles | null>(null);
+  // In-memory local blobs for preview/download in demo mode before Drive is connected
+  const demoBlobsRef = useRef<Map<string, Blob>>(new Map());
+
+  const isConnected = Boolean(accessToken);
+
+  const persistKbToDrive = useCallback(
+    async (nextStore: KnowledgeBaseStore, tokenOverride?: string) => {
+      const token = tokenOverride || accessToken;
+      const handles = driveHandlesRef.current;
+      if (!token || !handles) return;
+      const updatedHandles = await saveKnowledgeBaseToDrive(token, handles, nextStore);
+      driveHandlesRef.current = updatedHandles;
+    },
+    [accessToken]
+  );
+
+  const syncAllWithGoogle = useCallback(
+    async (token: string) => {
+      setSyncing(true);
+      setSyncError(null);
+      try {
+        const [calEvents, taskReminders, driveData] = await Promise.all([
+          listUpcomingCalendarEvents(token, 14),
+          listGoogleReminders(token),
+          initializeDriveVault(token),
+        ]);
+
+        driveHandlesRef.current = driveData.handles;
+        setEvents(calEvents);
+        setReminders(taskReminders);
+
+        const loadedKb = normalizeKnowledgeBase(driveData.store);
+        setStore(loadedKb);
+
+        // If this is a brand new Drive vault, persist the initial file
+        if (!driveData.handles.kbFileId) {
+          driveHandlesRef.current = await saveKnowledgeBaseToDrive(
+            token,
+            driveData.handles,
+            loadedKb
+          );
+        }
+
+        // Sync Gemini key/model from private Drive settings if not already set locally
+        if (driveData.settings?.geminiApiKey) {
+          setGeminiApiKeyState((prev) => {
+            const next = prev || driveData.settings!.geminiApiKey || '';
+            try {
+              if (next) localStorage.setItem(LS_GEMINI_API_KEY, next);
+            } catch {
+              // ignore
+            }
+            return next;
+          });
+        }
+        if (driveData.settings?.geminiModel) {
+          setGeminiModelState(driveData.settings.geminiModel);
+          try {
+            localStorage.setItem(LS_GEMINI_MODEL, driveData.settings.geminiModel);
+          } catch {
+            // ignore
+          }
+        }
+
+        setLastSyncedAt(new Date().toISOString());
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Google sync failed.';
+        if (msg.includes('HTTP 401')) {
+          clearCachedGoogleSession();
+          setAccessToken(null);
+          setUserProfile(null);
+          setSyncError('Your Google session expired. Click Connect Google to sign in again.');
+        } else {
+          setSyncError(msg);
+        }
+      } finally {
+        setSyncing(false);
+      }
+    },
+    []
+  );
+
+  // Resume active tab session automatically on reload
+  useEffect(() => {
+    if (!googleClientId) return;
+    const cached = readCachedGoogleSession(googleClientId);
+    if (cached) {
+      setAccessToken(cached.accessToken);
+      setUserProfile(cached.profile);
+      void syncAllWithGoogle(cached.accessToken);
+    }
+  }, [googleClientId, syncAllWithGoogle]);
+
+  const connectGoogle = useCallback(async () => {
+    if (!googleClientId.trim()) {
+      setSyncError('Enter your Google OAuth Client ID in Settings first.');
+      return false;
+    }
+    setSyncing(true);
+    setSyncError(null);
+    try {
+      const session = await requestGoogleAccessToken(googleClientId.trim(), '');
+      setAccessToken(session.accessToken);
+      setUserProfile(session.profile);
+      await syncAllWithGoogle(session.accessToken);
+      return true;
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      setSyncing(false);
+      return false;
+    }
+  }, [googleClientId, syncAllWithGoogle]);
+
+  const disconnectGoogle = useCallback(() => {
+    revokeGoogleSession(accessToken);
+    setAccessToken(null);
+    setUserProfile(null);
+    driveHandlesRef.current = null;
+    setSyncError(null);
+    setLastSyncedAt('');
+    setStore(createDemoKnowledgeBase());
+    setEvents(createDemoCalendarEvents());
+    setReminders(createDemoReminders());
+  }, [accessToken]);
+
+  const refreshSync = useCallback(async () => {
+    if (!accessToken) return;
+    await syncAllWithGoogle(accessToken);
+  }, [accessToken, syncAllWithGoogle]);
+
+  const saveCredentials = useCallback(
+    async (params: {
+      googleClientId: string;
+      geminiApiKey: string;
+      geminiModel: string;
+    }) => {
+      const cleanClient = params.googleClientId.trim();
+      const cleanKey = params.geminiApiKey.trim();
+      const cleanModel = params.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
+
+      setGoogleClientIdState(cleanClient);
+      setGeminiApiKeyState(cleanKey);
+      setGeminiModelState(cleanModel);
+
+      try {
+        if (cleanClient) localStorage.setItem(LS_GOOGLE_CLIENT_ID, cleanClient);
+        else localStorage.removeItem(LS_GOOGLE_CLIENT_ID);
+
+        if (cleanKey) localStorage.setItem(LS_GEMINI_API_KEY, cleanKey);
+        else localStorage.removeItem(LS_GEMINI_API_KEY);
+
+        localStorage.setItem(LS_GEMINI_MODEL, cleanModel);
+      } catch {
+        // ignore storage errors
+      }
+
+      // Sync Gemini settings privately to user's Google Drive if connected
+      if (accessToken && driveHandlesRef.current) {
+        try {
+          driveHandlesRef.current = await saveSettingsToDrive(
+            accessToken,
+            driveHandlesRef.current,
+            { geminiApiKey: cleanKey, geminiModel: cleanModel }
+          );
+        } catch (err) {
+          setSyncError(
+            err instanceof Error
+              ? err.message
+              : 'Saved locally, but could not sync settings to Google Drive.'
+          );
+        }
+      }
+    },
+    [accessToken]
+  );
+
+  const sendMessage = useCallback(
+    async (userText: string, file?: File | null) => {
+      const trimmed = userText.trim();
+      if (!trimmed && !file) return;
+
+      setSending(true);
+      setSyncError(null);
+      const now = new Date().toISOString();
+
+      let uploadedDriveId = '';
+      if (file) {
+        if (accessToken && driveHandlesRef.current) {
+          try {
+            const uploaded = await uploadFileToDriveVault(
+              accessToken,
+              driveHandlesRef.current,
+              file
+            );
+            uploadedDriveId = uploaded.driveFileId;
+          } catch (err) {
+            setSyncError(
+              err instanceof Error
+                ? err.message
+                : 'Could not upload file to private Google Drive vault.'
+            );
+            setSending(false);
+            return;
+          }
+        }
+      }
+
+      const userMsg: ChatMessage = {
+        id: makeId('msg'),
+        role: 'user',
+        text: trimmed,
+        attachment: file
+          ? {
+              fileName: file.name,
+              mimeType: file.type || 'application/octet-stream',
+              fileSize: file.size,
+              driveFileId: uploadedDriveId || undefined,
+            }
+          : undefined,
+        createdAt: now,
+      };
+
+      // Optimistically render the user message immediately
+      setStore((prev) => ({
+        ...prev,
+        messages: [...prev.messages, userMsg].slice(-60),
+      }));
+
+      try {
+        const result = geminiApiKey.trim()
+          ? await processMessageWithGemini({
+              apiKey: geminiApiKey,
+              model: geminiModel,
+              userText: trimmed,
+              file,
+              store,
+              events,
+              reminders,
+            })
+          : await processMessageInDemoMode({
+              userText: trimmed,
+              file,
+              store,
+            });
+
+        const replyTime = new Date().toISOString();
+
+        let nextBriefs = [...store.briefs];
+        const savedBriefTitles: string[] = [];
+        for (const b of result.briefs) {
+          nextBriefs = [
+            {
+              id: makeId('brief'),
+              title: b.title,
+              summary: b.summary,
+              category: b.category,
+              pinned: b.pinned,
+              sourceLabel: file ? file.name : 'Message to Mes',
+              createdAt: replyTime,
+            },
+            ...nextBriefs,
+          ];
+          savedBriefTitles.push(b.title);
+        }
+
+        let nextFiles = [...store.keptFiles];
+        let savedFileName = '';
+        if (file) {
+          const keptId = makeId('file');
+          if (!uploadedDriveId) {
+            demoBlobsRef.current.set(keptId, file);
+          }
+          nextFiles = [
+            {
+              id: keptId,
+              kind: 'file',
+              title: file.name,
+              summary: result.fileSummary || trimmed || `Kept file: ${file.name}`,
+              url: '',
+              driveFileId: uploadedDriveId,
+              fileName: file.name,
+              mimeType: file.type || 'application/octet-stream',
+              fileSize: file.size,
+              contentExcerpt: result.fileExcerpt,
+              category: result.fileCategory,
+              pinned: false,
+              createdAt: replyTime,
+            },
+            ...nextFiles,
+          ];
+          savedFileName = file.name;
+        }
+
+        for (const l of result.links) {
+          const cleanUrl = safeHttpUrl(l.url);
+          if (!cleanUrl) continue;
+          nextFiles = [
+            {
+              id: makeId('link'),
+              kind: 'link',
+              title: l.title || cleanUrl,
+              summary: l.summary,
+              url: cleanUrl,
+              driveFileId: '',
+              fileName: '',
+              mimeType: '',
+              fileSize: 0,
+              contentExcerpt: '',
+              category: l.category,
+              pinned: false,
+              createdAt: replyTime,
+            },
+            ...nextFiles,
+          ];
+        }
+
+        let nextEntities = [...store.entities];
+        const savedEntityNames: string[] = [];
+        for (const e of result.entities) {
+          const res = upsertEntityInList(nextEntities, e, replyTime);
+          nextEntities = res.entities;
+          if (res.entity) savedEntityNames.push(res.entity.name);
+        }
+
+        let nextRelations = [...store.entityRelations];
+        for (const rel of result.entityRelations) {
+          const srcRes = upsertEntityInList(
+            nextEntities,
+            { name: rel.sourceName, kind: 'person' },
+            replyTime
+          );
+          nextEntities = srcRes.entities;
+          const tgtRes = upsertEntityInList(
+            nextEntities,
+            { name: rel.targetName, kind: 'corporation' },
+            replyTime
+          );
+          nextEntities = tgtRes.entities;
+
+          if (!srcRes.entity || !tgtRes.entity || srcRes.entity.id === tgtRes.entity.id) {
+            continue;
+          }
+          const dup = nextRelations.some(
+            (r) =>
+              r.sourceId === srcRes.entity!.id &&
+              r.targetId === tgtRes.entity!.id &&
+              r.relationLabel.toLowerCase() === rel.relationLabel.toLowerCase()
+          );
+          if (!dup) {
+            nextRelations = [
+              ...nextRelations,
+              {
+                id: makeId('rel'),
+                sourceId: srcRes.entity.id,
+                targetId: tgtRes.entity.id,
+                relationLabel: rel.relationLabel,
+                notes: rel.notes,
+                createdAt: replyTime,
+              },
+            ];
+          }
+        }
+
+        const mesMsg: ChatMessage = {
+          id: makeId('msg'),
+          role: 'mes',
+          text: result.reply,
+          createdAt: replyTime,
+          calendarProposals:
+            result.calendarProposals.length > 0 ? result.calendarProposals : undefined,
+          reminderProposals:
+            result.reminderProposals.length > 0 ? result.reminderProposals : undefined,
+          savedBriefTitles: savedBriefTitles.length > 0 ? savedBriefTitles : undefined,
+          savedEntityNames: savedEntityNames.length > 0 ? savedEntityNames : undefined,
+          savedFileName: savedFileName || undefined,
+          citations: result.citations.length > 0 ? result.citations : undefined,
+        };
+
+        const nextStore: KnowledgeBaseStore = {
+          ...store,
+          updatedAt: replyTime,
+          briefs: nextBriefs,
+          keptFiles: nextFiles,
+          entities: nextEntities,
+          entityRelations: nextRelations,
+          messages: [...store.messages, userMsg, mesMsg].slice(-60),
+        };
+
+        setStore(nextStore);
+        await persistKbToDrive(nextStore);
+      } catch (err) {
+        const errMsg =
+          err instanceof Error ? err.message : 'Mes could not process that message.';
+        setSyncError(errMsg);
+        const failReply: ChatMessage = {
+          id: makeId('msg'),
+          role: 'mes',
+          text: `I ran into an issue processing that: ${errMsg}`,
+          createdAt: new Date().toISOString(),
+        };
+        setStore((prev) => ({
+          ...prev,
+          messages: [...prev.messages, failReply].slice(-60),
+        }));
+      } finally {
+        setSending(false);
+      }
+    },
+    [accessToken, events, geminiApiKey, geminiModel, persistKbToDrive, reminders, store]
+  );
+
+  const confirmCalendarProposal = useCallback(
+    async (messageId: string, proposal: ProposedCalendarEvent) => {
+      setSyncError(null);
+      try {
+        let createdEvent: CalendarEvent;
+        if (accessToken) {
+          createdEvent = await createGoogleCalendarEvent(accessToken, proposal);
+        } else {
+          createdEvent = {
+            id: makeId('demo_ev'),
+            title: proposal.title,
+            dateKey: proposal.dateKey,
+            startTime: proposal.startTime || '09:00',
+            endTime: proposal.endTime || proposal.startTime || '09:45',
+            isAllDay: !proposal.startTime,
+            location: proposal.location,
+            description: proposal.notes,
+            attendees: proposal.attendees
+              ? proposal.attendees.split(',').map((s) => s.trim()).filter(Boolean)
+              : [],
+            htmlLink: '',
+            addedByMes: true,
+          };
+        }
+
+        setEvents((prev) =>
+          [...prev, createdEvent].sort((a, b) =>
+            `${a.dateKey} ${a.startTime}`.localeCompare(`${b.dateKey} ${b.startTime}`)
+          )
+        );
+
+        const nextStore: KnowledgeBaseStore = {
+          ...store,
+          updatedAt: new Date().toISOString(),
+          messages: store.messages.map((m) =>
+            m.id !== messageId
+              ? m
+              : {
+                  ...m,
+                  calendarProposals: m.calendarProposals?.map((p) =>
+                    p.id !== proposal.id
+                      ? p
+                      : {
+                          ...proposal,
+                          status: 'added',
+                          calendarEventId: createdEvent.id,
+                          htmlLink: createdEvent.htmlLink,
+                        }
+                  ),
+                }
+          ),
+        };
+        setStore(nextStore);
+        await persistKbToDrive(nextStore);
+      } catch (err) {
+        setSyncError(
+          err instanceof Error ? err.message : 'Failed to add event to Google Calendar.'
+        );
+      }
+    },
+    [accessToken, persistKbToDrive, store]
+  );
+
+  const dismissCalendarProposal = useCallback(
+    async (messageId: string, proposalId: string) => {
+      const nextStore: KnowledgeBaseStore = {
+        ...store,
+        updatedAt: new Date().toISOString(),
+        messages: store.messages.map((m) =>
+          m.id !== messageId
+            ? m
+            : {
+                ...m,
+                calendarProposals: m.calendarProposals?.map((p) =>
+                  p.id !== proposalId ? p : { ...p, status: 'dismissed' }
+                ),
+              }
+        ),
+      };
+      setStore(nextStore);
+      await persistKbToDrive(nextStore);
+    },
+    [persistKbToDrive, store]
+  );
+
+  const confirmReminderProposal = useCallback(
+    async (messageId: string, proposal: ProposedReminder) => {
+      setSyncError(null);
+      try {
+        let createdReminder: ReminderItem;
+        if (accessToken) {
+          createdReminder = await createGoogleReminder(accessToken, proposal);
+        } else {
+          createdReminder = {
+            id: makeId('demo_rem'),
+            title: proposal.title,
+            notes: proposal.notes,
+            dueDate: proposal.dueDate,
+            dueTime: proposal.dueTime,
+            urgency: proposal.urgency,
+            status: 'needsAction',
+            completedAt: '',
+            source: 'local',
+            createdAt: new Date().toISOString(),
+          };
+        }
+
+        setReminders((prev) => [createdReminder, ...prev]);
+
+        const nextStore: KnowledgeBaseStore = {
+          ...store,
+          updatedAt: new Date().toISOString(),
+          messages: store.messages.map((m) =>
+            m.id !== messageId
+              ? m
+              : {
+                  ...m,
+                  reminderProposals: m.reminderProposals?.map((p) =>
+                    p.id !== proposal.id
+                      ? p
+                      : { ...proposal, status: 'added', taskId: createdReminder.id }
+                  ),
+                }
+          ),
+        };
+        setStore(nextStore);
+        await persistKbToDrive(nextStore);
+      } catch (err) {
+        setSyncError(
+          err instanceof Error ? err.message : 'Failed to create reminder in Google Tasks.'
+        );
+      }
+    },
+    [accessToken, persistKbToDrive, store]
+  );
+
+  const dismissReminderProposal = useCallback(
+    async (messageId: string, proposalId: string) => {
+      const nextStore: KnowledgeBaseStore = {
+        ...store,
+        updatedAt: new Date().toISOString(),
+        messages: store.messages.map((m) =>
+          m.id !== messageId
+            ? m
+            : {
+                ...m,
+                reminderProposals: m.reminderProposals?.map((p) =>
+                  p.id !== proposalId ? p : { ...p, status: 'dismissed' }
+                ),
+              }
+        ),
+      };
+      setStore(nextStore);
+      await persistKbToDrive(nextStore);
+    },
+    [persistKbToDrive, store]
+  );
+
+  const toggleReminder = useCallback(
+    async (item: ReminderItem) => {
+      const nextStatus = item.status === 'completed' ? 'needsAction' : 'completed';
+      const updated: ReminderItem = {
+        ...item,
+        status: nextStatus,
+        completedAt: nextStatus === 'completed' ? new Date().toISOString() : '',
+      };
+
+      setReminders((prev) => prev.map((r) => (r.id === item.id ? updated : r)));
+
+      if (accessToken && item.source === 'google_tasks') {
+        try {
+          const synced = await updateGoogleReminder(accessToken, updated);
+          setReminders((prev) => prev.map((r) => (r.id === item.id ? synced : r)));
+        } catch (err) {
+          setSyncError(err instanceof Error ? err.message : 'Could not sync reminder.');
+          setReminders((prev) => prev.map((r) => (r.id === item.id ? item : r)));
+        }
+      }
+    },
+    [accessToken]
+  );
+
+  const snoozeReminderToTomorrow = useCallback(
+    async (item: ReminderItem) => {
+      const updated: ReminderItem = {
+        ...item,
+        dueDate: todayDateKey(1),
+        dueTime: item.dueTime || '09:00',
+      };
+
+      setReminders((prev) => prev.map((r) => (r.id === item.id ? updated : r)));
+
+      if (accessToken && item.source === 'google_tasks') {
+        try {
+          const synced = await updateGoogleReminder(accessToken, updated);
+          setReminders((prev) => prev.map((r) => (r.id === item.id ? synced : r)));
+        } catch (err) {
+          setSyncError(err instanceof Error ? err.message : 'Could not snooze reminder.');
+          setReminders((prev) => prev.map((r) => (r.id === item.id ? item : r)));
+        }
+      }
+    },
+    [accessToken]
+  );
+
+  const addQuickReminder = useCallback(
+    async (title: string, dueDate = todayDateKey(0), dueTime = '') => {
+      const clean = title.trim();
+      if (!clean) return;
+      try {
+        if (accessToken) {
+          const created = await createGoogleReminder(accessToken, {
+            title: clean,
+            notes: '',
+            dueDate,
+            dueTime,
+            urgency: 'normal',
+          });
+          setReminders((prev) => [created, ...prev]);
+        } else {
+          setReminders((prev) => [
+            {
+              id: makeId('demo_rem'),
+              title: clean,
+              notes: '',
+              dueDate,
+              dueTime,
+              urgency: 'normal',
+              status: 'needsAction',
+              completedAt: '',
+              source: 'local',
+              createdAt: new Date().toISOString(),
+            },
+            ...prev,
+          ]);
+        }
+      } catch (err) {
+        setSyncError(err instanceof Error ? err.message : 'Could not add reminder.');
+      }
+    },
+    [accessToken]
+  );
+
+  const removeReminder = useCallback(
+    async (item: ReminderItem) => {
+      setReminders((prev) => prev.filter((r) => r.id !== item.id));
+      if (accessToken && item.source === 'google_tasks') {
+        try {
+          await deleteGoogleReminder(accessToken, item.id);
+        } catch (err) {
+          setSyncError(err instanceof Error ? err.message : 'Could not delete reminder.');
+        }
+      }
+    },
+    [accessToken]
+  );
+
+  const toggleBriefPin = useCallback(
+    async (briefId: string) => {
+      const nextStore: KnowledgeBaseStore = {
+        ...store,
+        updatedAt: new Date().toISOString(),
+        briefs: store.briefs.map((b) =>
+          b.id === briefId ? { ...b, pinned: !b.pinned } : b
+        ),
+      };
+      setStore(nextStore);
+      await persistKbToDrive(nextStore);
+    },
+    [persistKbToDrive, store]
+  );
+
+  const deleteBrief = useCallback(
+    async (briefId: string) => {
+      const nextStore: KnowledgeBaseStore = {
+        ...store,
+        updatedAt: new Date().toISOString(),
+        briefs: store.briefs.filter((b) => b.id !== briefId),
+      };
+      setStore(nextStore);
+      await persistKbToDrive(nextStore);
+    },
+    [persistKbToDrive, store]
+  );
+
+  const fetchKeptFileBlob = useCallback(
+    async (fileId: string, driveFileId: string, mimeType: string, fallbackExcerpt: string): Promise<Blob> => {
+      if (driveFileId && accessToken) {
+        return downloadFileFromDriveVault(accessToken, driveFileId, mimeType);
+      }
+      const localBlob = demoBlobsRef.current.get(fileId);
+      if (localBlob) return localBlob;
+      if (fallbackExcerpt) {
+        return new Blob([fallbackExcerpt], { type: mimeType || 'text/plain;charset=utf-8' });
+      }
+      throw new Error('Original file is stored in your private Google Drive. Sign in with Google to open it.');
+    },
+    [accessToken]
+  );
+
+  return {
+    store,
+    events,
+    reminders,
+    isConnected,
+    userProfile,
+    syncing,
+    sending,
+    syncError,
+    clearSyncError: () => setSyncError(null),
+    lastSyncedAt,
+    googleClientId,
+    geminiApiKey,
+    geminiModel,
+    connectGoogle,
+    disconnectGoogle,
+    refreshSync,
+    saveCredentials,
+    sendMessage,
+    confirmCalendarProposal,
+    dismissCalendarProposal,
+    confirmReminderProposal,
+    dismissReminderProposal,
+    toggleReminder,
+    snoozeReminderToTomorrow,
+    addQuickReminder,
+    removeReminder,
+    toggleBriefPin,
+    deleteBrief,
+    fetchKeptFileBlob,
+  };
+}
