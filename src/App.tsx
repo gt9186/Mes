@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   BookOpen,
   CalendarClock,
-  MessageSquare,
+  LayoutDashboard,
+  RefreshCw,
   Search,
   Settings,
   Shield,
@@ -53,113 +54,147 @@ function MesWorkspace() {
     setActiveView('knowledge');
   }
 
-  const navItems: { id: Exclude<NavView, 'settings'>; label: string; icon: typeof MessageSquare }[] = [
-    { id: 'desk', label: 'Desk & Mes', icon: MessageSquare },
-    { id: 'knowledge', label: 'Knowledge Base', icon: BookOpen },
-    { id: 'schedule', label: 'Calendar & Reminders', icon: CalendarClock },
+  const primaryTabs: {
+    id: Exclude<NavView, 'settings'>;
+    label: string;
+    shortLabel: string;
+    icon: typeof LayoutDashboard;
+  }[] = [
+    { id: 'desk', label: 'Desk & Mes', shortLabel: 'Desk', icon: LayoutDashboard },
+    { id: 'knowledge', label: 'Knowledge Base', shortLabel: 'Knowledge', icon: BookOpen },
+    { id: 'schedule', label: 'Calendar & Reminders', shortLabel: 'Schedule', icon: CalendarClock },
   ];
 
+  const openReminderCount = mes.reminders.filter((r) => r.status !== 'completed').length;
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* Clean Executive Top Bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-        {/* Brand */}
-        <button
-          type="button"
-          onClick={() => setActiveView('desk')}
-          className="flex items-center gap-2.5 shrink-0 cursor-pointer"
-        >
-          <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center">
-            <Shield className="w-4 h-4" />
-          </div>
-          <div className="text-left hidden sm:block">
-            <span className="text-sm font-bold tracking-tight text-slate-900 block leading-none">
-              Mes
-            </span>
-            <span className="text-[11px] text-slate-500 block mt-0.5">
-              Event Security Assistant
-            </span>
-          </div>
-        </button>
+    <div className="min-h-dvh bg-[#e9eef5] flex flex-col">
+      {/* LAYER 1: Deep Navy Executive Command Bar */}
+      <header className="sticky top-0 z-30 bg-[#0f172a] text-white border-b border-slate-800/90 shadow-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-4">
+          {/* Brand */}
+          <button
+            type="button"
+            onClick={() => setActiveView('desk')}
+            className="flex items-center gap-3 shrink-0 cursor-pointer group"
+          >
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-blue-600 text-white flex items-center justify-center shadow-sm ring-1 ring-white/15 group-hover:brightness-110 transition">
+              <Shield className="w-4.5 h-4.5" />
+            </div>
+            <div className="text-left">
+              <span className="text-sm font-bold tracking-tight text-white block leading-none">
+                Mes
+              </span>
+              <span className="text-[11px] text-slate-400 block mt-0.5">
+                Event Security Desk
+              </span>
+            </div>
+          </button>
 
-        {/* 3 Focused Views */}
-        <nav
-          className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 overflow-x-auto whitespace-nowrap"
-          aria-label="Primary navigation"
-        >
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeView === item.id;
-            return (
+          {/* Desktop Centered Segmented Navigation (hidden on phone — phone uses spacious Bottom Bar) */}
+          <nav
+            className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-slate-800/80 border border-slate-700/70"
+            aria-label="Primary navigation"
+          >
+            {primaryTabs.map((item) => {
+              const Icon = item.icon;
+              const active = activeView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveView(item.id)}
+                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.label}</span>
+                  {item.id === 'schedule' && openReminderCount > 0 && (
+                    <span
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full leading-none ${
+                        active
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-slate-700 text-slate-200'
+                      }`}
+                    >
+                      {openReminderCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right Controls (clean & uncrowded on both phone and desktop) */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchModalOpen(true)}
+              className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-200 bg-slate-800/90 border border-slate-700/80 rounded-xl hover:bg-slate-700/90 hover:text-white transition-colors cursor-pointer"
+              title="Search everything (⌘K)"
+              aria-label="Search workspace"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Search</span>
+              <span className="hidden lg:inline font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-900/70 text-slate-400">
+                ⌘K
+              </span>
+            </button>
+
+            {mes.isConnected && (
               <button
-                key={item.id}
                 type="button"
-                onClick={() => setActiveView(item.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => void mes.refreshSync()}
+                disabled={mes.syncing}
+                title="Sync Calendar, Tasks & Drive"
+                aria-label="Sync now"
+                className="p-2 text-slate-300 bg-slate-800/90 border border-slate-700/80 rounded-xl hover:bg-slate-700/90 hover:text-white transition-colors cursor-pointer disabled:opacity-60"
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{item.label}</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${mes.syncing ? 'animate-spin' : ''}`} />
               </button>
-            );
-          })}
-        </nav>
+            )}
 
-        {/* Right Utility Controls */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setSearchModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-            title="Search everything (⌘K)"
-          >
-            <Search className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Search</span>
-            <span className="hidden lg:inline font-mono text-[11px] text-slate-400">
-              ⌘K
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveView('settings')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-              activeView === 'settings'
-                ? 'bg-slate-900 text-white border-slate-900'
-                : mes.isConnected
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-            }`}
-            title="Settings & Google Connections"
-          >
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                mes.isConnected ? 'bg-emerald-500' : 'bg-amber-400'
+            <button
+              type="button"
+              onClick={() => setActiveView('settings')}
+              className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-xl border transition-colors cursor-pointer ${
+                activeView === 'settings'
+                  ? 'bg-indigo-600 text-white border-indigo-500'
+                  : mes.isConnected
+                    ? 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30 hover:bg-emerald-500/25'
+                    : 'bg-amber-500/15 text-amber-200 border-amber-500/30 hover:bg-amber-500/25'
               }`}
-            />
-            <span className="hidden md:inline">
-              {mes.isConnected ? 'Google Synced' : 'Connect'}
-            </span>
-            <Settings className="w-3.5 h-3.5 shrink-0" />
-          </button>
+              title="Settings & Google Connections"
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  mes.isConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                }`}
+              />
+              <span className="hidden sm:inline">
+                {mes.isConnected ? 'Synced' : 'Connect'}
+              </span>
+              <Settings className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6">
+      {/* LAYER 0 -> 2: Main Canvas with generous breathing room & bottom nav clearance on mobile */}
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-28 md:pb-10">
         {mes.syncError && (
-          <div className="mb-4 bg-red-50 border border-red-200 rounded-lg px-4 py-2.5 text-xs text-red-700 flex items-center justify-between gap-3">
-            <span>{mes.syncError}</span>
+          <div className="mb-5 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-xs text-rose-800 shadow-xs flex items-center justify-between gap-3">
+            <span className="leading-relaxed">{mes.syncError}</span>
             <button
               type="button"
               onClick={mes.clearSyncError}
               aria-label="Dismiss error"
-              className="p-0.5 text-red-600 hover:text-red-900 cursor-pointer"
+              className="p-1 text-rose-600 hover:text-rose-900 rounded cursor-pointer shrink-0"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}
@@ -237,6 +272,52 @@ function MesWorkspace() {
           />
         )}
       </main>
+
+      {/* MOBILE NATIVE-STYLE BOTTOM TAB BAR (spacious, thumb-friendly) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] pb-safe"
+      >
+        <div className="grid grid-cols-4 px-2 pt-1.5">
+          {primaryTabs.map((item) => {
+            const Icon = item.icon;
+            const active = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveView(item.id)}
+                className={`relative flex flex-col items-center justify-center gap-1 py-2 rounded-xl transition-colors cursor-pointer ${
+                  active ? 'text-indigo-700 font-semibold' : 'text-slate-500'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[11px] leading-none">{item.shortLabel}</span>
+                {item.id === 'schedule' && openReminderCount > 0 && (
+                  <span className="absolute top-1.5 right-4 min-w-4 h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    {openReminderCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setActiveView('settings')}
+            className={`relative flex flex-col items-center justify-center gap-1 py-2 rounded-xl transition-colors cursor-pointer ${
+              activeView === 'settings' ? 'text-indigo-700 font-semibold' : 'text-slate-500'
+            }`}
+          >
+            <Settings className="w-5 h-5" />
+            <span className="text-[11px] leading-none">Settings</span>
+            <span
+              className={`absolute top-2 right-5 w-2 h-2 rounded-full ${
+                mes.isConnected ? 'bg-emerald-500' : 'bg-amber-400'
+              }`}
+            />
+          </button>
+        </div>
+      </nav>
 
       <GlobalSearchModal
         open={searchModalOpen}

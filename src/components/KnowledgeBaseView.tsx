@@ -37,13 +37,13 @@ interface KnowledgeBaseViewProps {
   ) => Promise<Blob>;
 }
 
-const CATEGORY_LABEL: Record<KnowledgeCategory, string> = {
-  vip_access: 'VIP & Access',
-  perimeter: 'Perimeter',
-  vendor: 'Vendor / Freight',
-  incident: 'Incident / Risk',
-  briefing: 'Briefing',
-  general: 'General',
+const CATEGORY_STYLE: Record<KnowledgeCategory, { label: string; cls: string }> = {
+  vip_access: { label: 'VIP & Access', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+  perimeter: { label: 'Perimeter', cls: 'bg-blue-50 text-blue-800 border-blue-200' },
+  vendor: { label: 'Vendor / Freight', cls: 'bg-amber-50 text-amber-900 border-amber-200' },
+  incident: { label: 'Incident / Risk', cls: 'bg-rose-50 text-rose-800 border-rose-200' },
+  briefing: { label: 'Briefing', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  general: { label: 'General', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
 };
 
 interface PreviewState {
@@ -171,46 +171,49 @@ export function KnowledgeBaseView({
   return (
     <div className="space-y-5">
       {/* Header & Search */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+          <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700/80">
+            Private Vault
+          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-0.5">
             Knowledge Base
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-600 mt-1">
             Cleansed briefs, key people &amp; organizations, and kept original files organized by Mes
           </p>
         </div>
 
-        <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="relative w-full sm:w-80">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search briefs, people, or kept files..."
-            className="w-full pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700/20 focus:border-blue-700"
+            className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-white border border-slate-300/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
           />
         </div>
       </div>
 
       {/* Filter Pills */}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         {(
           [
             { id: 'all', label: `All (${briefs.length + entities.length + keptFiles.length})` },
             { id: 'briefs', label: `Cleansed Briefs (${briefs.length})` },
-            { id: 'entities', label: `People & Organizations (${entities.length})` },
-            { id: 'files', label: `Kept Files & Links (${keptFiles.length})` },
+            { id: 'entities', label: `People & Orgs (${entities.length})` },
+            { id: 'files', label: `Kept Files (${keptFiles.length})` },
           ] as const
         ).map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setFilter(tab.id)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
               filter === tab.id
-                ? 'bg-slate-900 text-white'
-                : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-white border border-slate-200/90 text-slate-600 hover:text-slate-900 hover:border-slate-300'
             }`}
           >
             {tab.label}
@@ -238,23 +241,25 @@ export function KnowledgeBaseView({
             Cleansed Briefs
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredBriefs.map((brief) => (
+            {filteredBriefs.map((brief) => {
+              const cat = CATEGORY_STYLE[brief.category] || CATEGORY_STYLE.general;
+              return (
               <article
                 key={brief.id}
-                className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-3"
+                className="mes-card rounded-2xl p-5 flex flex-col justify-between gap-3.5 hover:border-slate-300 transition-colors"
               >
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
-                      {CATEGORY_LABEL[brief.category] || 'General'}
+                    <span className={`px-2.5 py-0.5 rounded-full border font-semibold ${cat.cls}`}>
+                      {cat.label}
                     </span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => void onToggleBriefPin(brief.id)}
                         title={brief.pinned ? 'Unpin from Desk' : 'Pin to Desk'}
-                        className={`p-1 rounded hover:bg-slate-100 cursor-pointer ${
-                          brief.pinned ? 'text-blue-700' : 'text-slate-400 hover:text-slate-700'
+                        className={`p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer ${
+                          brief.pinned ? 'text-emerald-600' : 'text-slate-400 hover:text-slate-700'
                         }`}
                       >
                         <Pin className="w-3.5 h-3.5" />
@@ -263,22 +268,23 @@ export function KnowledgeBaseView({
                         type="button"
                         onClick={() => void onDeleteBrief(brief.id)}
                         title="Delete brief"
-                        className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-slate-100 cursor-pointer"
+                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
                   <h3 className="text-sm font-semibold text-slate-900">{brief.title}</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
                     {brief.summary}
                   </p>
                 </div>
-                <p className="text-[11px] text-slate-400 pt-2 border-t border-slate-100">
+                <p className="text-[11px] text-slate-400 pt-2.5 border-t border-slate-100 font-mono">
                   {brief.sourceLabel} · {brief.createdAt.slice(0, 10)}
                 </p>
               </article>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -297,7 +303,7 @@ export function KnowledgeBaseView({
               return (
                 <article
                   key={entity.id}
-                  className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5"
+                  className="mes-card rounded-2xl p-5 space-y-3"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -363,7 +369,7 @@ export function KnowledgeBaseView({
           <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Kept Files &amp; Links
           </h2>
-          <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200 overflow-hidden">
+          <div className="mes-card rounded-2xl divide-y divide-slate-200/80 overflow-hidden">
             {filteredFiles.map((item) => {
               const cleanUrl = safeHttpUrl(item.url);
               const isBusy = busyFileId === item.id;
@@ -457,7 +463,7 @@ export function KnowledgeBaseView({
       )}
 
       {totalShown === 0 && (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-1.5">
+        <div className="mes-card rounded-2xl p-10 text-center space-y-2">
           <p className="text-sm font-medium text-slate-900">No matching knowledge items.</p>
           <p className="text-xs text-slate-500">
             Text notes or attach files in Desk &amp; Mes — they will be cleaned and indexed here automatically.

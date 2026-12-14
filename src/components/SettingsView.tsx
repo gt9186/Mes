@@ -175,17 +175,20 @@ export function SettingsView({
 
   return (
     <div className="space-y-6 max-w-3xl">
-      <div className="pb-4 border-b border-slate-200">
-        <h1 className="text-xl font-bold tracking-tight text-slate-900">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-widest text-indigo-700/80">
+          Private Configuration
+        </p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-0.5">
           Settings &amp; Connections
         </h1>
-        <p className="text-xs text-slate-500 mt-0.5">
+        <p className="text-xs text-slate-600 mt-1">
           Zero-server private architecture: your Knowledge Base and kept files live privately in your own Google Drive — never in GitHub.
         </p>
       </div>
 
       {/* GOOGLE CONNECTION CARD */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <section className="mes-card rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
@@ -277,7 +280,7 @@ export function SettingsView({
       </section>
 
       {/* CREDENTIALS FORM */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <section className="mes-card rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex items-start gap-2.5">
           <KeyRound className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
           <div>
@@ -457,7 +460,7 @@ export function SettingsView({
       </section>
 
       {/* BACKUP CARD */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="mes-card rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-0.5">
           <h2 className="text-sm font-semibold text-slate-900">Export Full Backup</h2>
           <p className="text-xs text-slate-500">

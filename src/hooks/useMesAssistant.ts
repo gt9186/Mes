@@ -513,10 +513,10 @@ export function useMesAssistant() {
         createdAt: now,
       };
 
-      // Optimistically render the user message immediately
+      // Optimistically render the user message immediately (keep concise rolling record of 20)
       setStore((prev) => ({
         ...prev,
-        messages: [...prev.messages, userMsg].slice(-60),
+        messages: [...prev.messages, userMsg].slice(-20),
       }));
 
       try {
@@ -678,7 +678,7 @@ export function useMesAssistant() {
           keptFiles: nextFiles,
           entities: nextEntities,
           entityRelations: nextRelations,
-          messages: [...store.messages, userMsg, mesMsg].slice(-60),
+          messages: [...store.messages, userMsg, mesMsg].slice(-20),
         };
 
         setStore(nextStore);
@@ -695,7 +695,7 @@ export function useMesAssistant() {
         };
         setStore((prev) => ({
           ...prev,
-          messages: [...prev.messages, failReply].slice(-60),
+          messages: [...prev.messages, failReply].slice(-20),
         }));
       } finally {
         setSending(false);

@@ -86,13 +86,16 @@ export function CalendarRemindersView({
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-slate-200">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+          <p className="text-xs font-semibold uppercase tracking-widest text-indigo-700/80">
+            Two-Way Google Sync
+          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-0.5">
             Calendar &amp; Reminders
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-600 mt-1">
             Next 14 days from Google Calendar alongside your active and completed Reminders
           </p>
         </div>
@@ -101,7 +104,7 @@ export function CalendarRemindersView({
           <button
             type="button"
             onClick={() => void onRefreshSync()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer self-start sm:self-auto"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl shadow-xs hover:bg-slate-50 cursor-pointer self-start sm:self-auto"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
             <span>Refresh Sync</span>
@@ -109,14 +112,14 @@ export function CalendarRemindersView({
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* LEFT: GOOGLE CALENDAR AGENDA (7 cols) */}
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <section className="lg:col-span-7 mes-card rounded-2xl overflow-hidden">
+          <div className="mes-card-header px-5 py-3.5 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900">
               Upcoming Google Calendar
             </h2>
-            <span className="text-xs font-mono text-slate-500">
+            <span className="text-xs font-mono font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full">
               {events.length} events
             </span>
           </div>
@@ -193,12 +196,12 @@ export function CalendarRemindersView({
         </section>
 
         {/* RIGHT: REMINDERS MANAGER (5 cols) */}
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <section className="lg:col-span-5 mes-card rounded-2xl overflow-hidden">
+          <div className="mes-card-header px-5 py-3.5 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900">
               Reminders {isConnected ? '(Google Tasks)' : ''}
             </h2>
-            <span className="text-xs font-mono text-slate-500">
+            <span className="text-xs font-mono font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
               {activeReminders.length} active
             </span>
           </div>
