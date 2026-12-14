@@ -38,7 +38,8 @@ interface DeskViewProps {
   entities: EntityItem[];
   keptFilesCount: number;
   isConnected: boolean;
-  hasGeminiKey: boolean;
+  hasAiKey: boolean;
+  aiProviderLabel: string;
   syncing: boolean;
   sending: boolean;
   onSendMessage: (text: string, file?: File | null) => Promise<void>;
@@ -316,7 +317,8 @@ export function DeskView({
   entities,
   keptFilesCount,
   isConnected,
-  hasGeminiKey,
+  hasAiKey,
+  aiProviderLabel,
   syncing,
   sending,
   onSendMessage,
@@ -428,16 +430,16 @@ export function DeskView({
       </div>
 
       {/* Gentle Connection Prompt when in Demo/Preview Mode */}
-      {(!isConnected || !hasGeminiKey) && (
+      {(!isConnected || !hasAiKey) && (
         <div className="bg-white border border-blue-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 text-xs text-slate-700">
             <Sparkles className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              {!isConnected && !hasGeminiKey
-                ? 'You are viewing interactive Preview Mode. Connect your Google Account (Calendar, Tasks & private Drive) and Gemini API key to make Mes live across all your devices.'
+              {!isConnected && !hasAiKey
+                ? 'You are viewing interactive Preview Mode. Connect your Google Account (Calendar, Tasks & private Drive) and an AI API key (DeepSeek works directly in Hong Kong) to go live.'
                 : !isConnected
-                  ? 'Gemini is ready. Connect your Google Account in Settings to pull live Google Calendar events, sync Google Tasks, and save files privately in Google Drive.'
-                  : 'Google is connected. Add your Gemini API key in Settings so Mes can cleanse notes, read attached PDFs/photos, and propose Calendar events automatically.'}
+                  ? `${aiProviderLabel} is ready. Connect your Google Account in Settings to pull live Google Calendar events, sync Google Tasks, and save files privately in Google Drive.`
+                  : 'Google is connected. Add your DeepSeek (or OpenRouter / Groq) API key in Settings so Mes can cleanse notes, answer questions, and propose Calendar events automatically.'}
             </p>
           </div>
           <button
@@ -480,7 +482,7 @@ export function DeskView({
               </div>
             </div>
             <span className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">
-              {hasGeminiKey ? 'Gemini Live' : 'Preview'}
+              {hasAiKey ? `${aiProviderLabel} Live` : 'Preview'}
             </span>
           </div>
 

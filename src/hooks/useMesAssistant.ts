@@ -5,9 +5,12 @@ import {
   createDemoReminders,
 } from '../data/demoData';
 import {
-  DEFAULT_GEMINI_MODEL,
+  AI_PROVIDER_PRESETS,
+  DEFAULT_AI_PROVIDER,
   processMessageInDemoMode,
-  processMessageWithGemini,
+  processMessageWithAi,
+  sanitizeApiKey,
+  type AiProvider,
 } from '../services/geminiAssistant';
 import {
   clearCachedGoogleSession,
@@ -48,8 +51,20 @@ import {
 } from '../types/mes';
 
 const LS_GOOGLE_CLIENT_ID = 'mes.googleClientId.v2';
-const LS_GEMINI_API_KEY = 'mes.geminiApiKey.v2';
-const LS_GEMINI_MODEL = 'mes.geminiModel.v2';
+const LS_AI_PROVIDER = 'mes.aiProvider.v2';
+const LS_AI_API_KEY = 'mes.aiApiKey.v2';
+const LS_AI_MODEL = 'mes.aiModel.v2';
+const LS_AI_BASE_URL = 'mes.aiBaseUrl.v2';
+
+function isAiProvider(val: unknown): val is AiProvider {
+  return (
+    val === 'deepseek' ||
+    val === 'openrouter' ||
+    val === 'groq' ||
+    val === 'gemini' ||
+    val === 'custom'
+  );
+}
 
 function createFreshLiveKnowledgeBase(): KnowledgeBaseStore {
   const now = new Date().toISOString();
@@ -145,19 +160,40 @@ export function useMesAssistant() {
     }
   });
 
-  const [geminiApiKey, setGeminiApiKeyState] = useState<string>(() => {
+  const [aiProvider, setAiProviderState] = useState<AiProvider>(() => {
     try {
-      return localStorage.getItem(LS_GEMINI_API_KEY) || '';
+      const saved = localStorage.getItem(LS_AI_PROVIDER);
+      return isAiProvider(saved) ? saved : DEFAULT_AI_PROVIDER;
+    } catch {
+      return DEFAULT_AI_PROVIDER;
+    }
+  });
+
+  const [aiApiKey, setAiApiKeyState] = useState<string>(() => {
+    try {
+      return sanitizeApiKey(localStorage.getItem(LS_AI_API_KEY) || '');
     } catch {
       return '';
     }
   });
 
-  const [geminiModel, setGeminiModelState] = useState<string>(() => {
+  const [aiModel, setAiModelState] = useState<string>(() => {
     try {
-      return localStorage.getItem(LS_GEMINI_MODEL) || DEFAULT_GEMINI_MODEL;
+      const savedModel = localStorage.getItem(LS_AI_MODEL);
+      if (savedModel) return savedModel;
+      const savedProvider = localStorage.getItem(LS_AI_PROVIDER);
+      const p = isAiProvider(savedProvider) ? savedProvider : DEFAULT_AI_PROVIDER;
+      return AI_PROVIDER_PRESETS[p].defaultModel;
     } catch {
-      return DEFAULT_GEMINI_MODEL;
+      return AI_PROVIDER_PRESETS[DEFAULT_AI_PROVIDER].defaultModel;
+    }
+  });
+
+  const [aiBaseUrl, setAiBaseUrlState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(LS_AI_BASE_URL) || '';
+    } catch {
+      return '';
     }
   });
 
@@ -216,22 +252,39 @@ export function useMesAssistant() {
           );
         }
 
-        // Sync Gemini key/model from private Drive settings if not already set locally
-        if (driveData.settings?.geminiApiKey) {
-          setGeminiApiKeyState((prev) => {
-            const next = prev || driveData.settings!.geminiApiKey || '';
+        // Sync AI settings from private Drive settings if configured there
+        if (driveData.settings?.aiProvider && isAiProvider(driveData.settings.aiProvider)) {
+          const p = driveData.settings.aiProvider;
+          setAiProviderState(p);
+          try {
+            localStorage.setItem(LS_AI_PROVIDER, p);
+          } catch {
+            // ignore
+          }
+        }
+        if (driveData.settings?.aiApiKey) {
+          const clean = sanitizeApiKey(driveData.settings.aiApiKey);
+          if (clean) {
+            setAiApiKeyState(clean);
             try {
-              if (next) localStorage.setItem(LS_GEMINI_API_KEY, next);
+              localStorage.setItem(LS_AI_API_KEY, clean);
             } catch {
               // ignore
             }
-            return next;
-          });
+          }
         }
-        if (driveData.settings?.geminiModel) {
-          setGeminiModelState(driveData.settings.geminiModel);
+        if (driveData.settings?.aiModel) {
+          setAiModelState(driveData.settings.aiModel);
           try {
-            localStorage.setItem(LS_GEMINI_MODEL, driveData.settings.geminiModel);
+            localStorage.setItem(LS_AI_MODEL, driveData.settings.aiModel);
+          } catch {
+            // ignore
+          }
+        }
+        if (typeof driveData.settings?.aiBaseUrl === 'string') {
+          setAiBaseUrlState(driveData.settings.aiBaseUrl);
+          try {
+            localStorage.setItem(LS_AI_BASE_URL, driveData.settings.aiBaseUrl);
           } catch {
             // ignore
           }
@@ -306,36 +359,55 @@ export function useMesAssistant() {
   const saveCredentials = useCallback(
     async (params: {
       googleClientId: string;
-      geminiApiKey: string;
-      geminiModel: string;
+      aiProvider: AiProvider;
+      aiApiKey: string;
+      aiModel: string;
+      aiBaseUrl: string;
     }) => {
       const cleanClient = params.googleClientId.trim();
-      const cleanKey = params.geminiApiKey.trim();
-      const cleanModel = params.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
+      const cleanProvider = isAiProvider(params.aiProvider)
+        ? params.aiProvider
+        : DEFAULT_AI_PROVIDER;
+      const cleanKey = sanitizeApiKey(params.aiApiKey);
+      const cleanModel =
+        params.aiModel.trim() || AI_PROVIDER_PRESETS[cleanProvider].defaultModel;
+      const cleanBaseUrl = params.aiBaseUrl.trim();
 
       setGoogleClientIdState(cleanClient);
-      setGeminiApiKeyState(cleanKey);
-      setGeminiModelState(cleanModel);
+      setAiProviderState(cleanProvider);
+      setAiApiKeyState(cleanKey);
+      setAiModelState(cleanModel);
+      setAiBaseUrlState(cleanBaseUrl);
 
       try {
         if (cleanClient) localStorage.setItem(LS_GOOGLE_CLIENT_ID, cleanClient);
         else localStorage.removeItem(LS_GOOGLE_CLIENT_ID);
 
-        if (cleanKey) localStorage.setItem(LS_GEMINI_API_KEY, cleanKey);
-        else localStorage.removeItem(LS_GEMINI_API_KEY);
+        localStorage.setItem(LS_AI_PROVIDER, cleanProvider);
 
-        localStorage.setItem(LS_GEMINI_MODEL, cleanModel);
+        if (cleanKey) localStorage.setItem(LS_AI_API_KEY, cleanKey);
+        else localStorage.removeItem(LS_AI_API_KEY);
+
+        localStorage.setItem(LS_AI_MODEL, cleanModel);
+
+        if (cleanBaseUrl) localStorage.setItem(LS_AI_BASE_URL, cleanBaseUrl);
+        else localStorage.removeItem(LS_AI_BASE_URL);
       } catch {
         // ignore storage errors
       }
 
-      // Sync Gemini settings privately to user's Google Drive if connected
+      // Sync AI settings privately to user's Google Drive if connected
       if (accessToken && driveHandlesRef.current) {
         try {
           driveHandlesRef.current = await saveSettingsToDrive(
             accessToken,
             driveHandlesRef.current,
-            { geminiApiKey: cleanKey, geminiModel: cleanModel }
+            {
+              aiProvider: cleanProvider,
+              aiApiKey: cleanKey,
+              aiModel: cleanModel,
+              aiBaseUrl: cleanBaseUrl,
+            }
           );
         } catch (err) {
           setSyncError(
@@ -402,10 +474,12 @@ export function useMesAssistant() {
       }));
 
       try {
-        const result = geminiApiKey.trim()
-          ? await processMessageWithGemini({
-              apiKey: geminiApiKey,
-              model: geminiModel,
+        const result = aiApiKey.trim()
+          ? await processMessageWithAi({
+              provider: aiProvider,
+              apiKey: aiApiKey,
+              model: aiModel,
+              baseUrl: aiBaseUrl,
               userText: trimmed,
               file,
               store,
@@ -581,7 +655,7 @@ export function useMesAssistant() {
         setSending(false);
       }
     },
-    [accessToken, events, geminiApiKey, geminiModel, persistKbToDrive, reminders, store]
+    [accessToken, aiApiKey, aiBaseUrl, aiModel, aiProvider, events, persistKbToDrive, reminders, store]
   );
 
   const confirmCalendarProposal = useCallback(
@@ -896,8 +970,10 @@ export function useMesAssistant() {
     clearSyncError: () => setSyncError(null),
     lastSyncedAt,
     googleClientId,
-    geminiApiKey,
-    geminiModel,
+    aiProvider,
+    aiApiKey,
+    aiModel,
+    aiBaseUrl,
     connectGoogle,
     disconnectGoogle,
     refreshSync,

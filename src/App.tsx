@@ -16,6 +16,7 @@ import { KnowledgeBaseView } from './components/KnowledgeBaseView';
 import { SettingsView } from './components/SettingsView';
 import { useGlobalSearch, type SearchDocument } from './hooks/useGlobalSearch';
 import { useMesAssistant } from './hooks/useMesAssistant';
+import { AI_PROVIDER_PRESETS } from './services/geminiAssistant';
 
 type NavView = 'desk' | 'knowledge' | 'schedule' | 'settings';
 
@@ -172,7 +173,8 @@ function MesWorkspace() {
             entities={mes.store.entities}
             keptFilesCount={mes.store.keptFiles.length}
             isConnected={mes.isConnected}
-            hasGeminiKey={Boolean(mes.geminiApiKey.trim())}
+            hasAiKey={Boolean(mes.aiApiKey.trim())}
+            aiProviderLabel={AI_PROVIDER_PRESETS[mes.aiProvider].label.split(' (')[0]}
             syncing={mes.syncing}
             sending={mes.sending}
             onSendMessage={mes.sendMessage}
@@ -224,8 +226,10 @@ function MesWorkspace() {
             syncing={mes.syncing}
             lastSyncedAt={mes.lastSyncedAt}
             googleClientId={mes.googleClientId}
-            geminiApiKey={mes.geminiApiKey}
-            geminiModel={mes.geminiModel}
+            aiProvider={mes.aiProvider}
+            aiApiKey={mes.aiApiKey}
+            aiModel={mes.aiModel}
+            aiBaseUrl={mes.aiBaseUrl}
             onConnectGoogle={mes.connectGoogle}
             onDisconnectGoogle={mes.disconnectGoogle}
             onRefreshSync={mes.refreshSync}

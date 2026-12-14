@@ -14,6 +14,11 @@ export interface DriveVaultHandles {
 }
 
 export interface DriveUserSettings {
+  aiProvider?: 'deepseek' | 'openrouter' | 'groq' | 'gemini' | 'custom';
+  aiApiKey?: string;
+  aiModel?: string;
+  aiBaseUrl?: string;
+  // Legacy fields kept for backwards compatibility
   geminiApiKey?: string;
   geminiModel?: string;
 }
