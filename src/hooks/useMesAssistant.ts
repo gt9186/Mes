@@ -210,6 +210,7 @@ export function useMesAssistant() {
 
   const driveHandlesRef = useRef<DriveVaultHandles | null>(null);
   const lastSyncMsRef = useRef<number>(0);
+  const autoConnectTriedRef = useRef<boolean>(false);
   // In-memory local blobs for preview/download in demo mode before Drive is connected
   const demoBlobsRef = useRef<Map<string, Blob>>(new Map());
 
@@ -338,15 +339,40 @@ export function useMesAssistant() {
     []
   );
 
-  // Resume active tab session automatically on reload
+  // Auto-resume cached session OR silently attempt Google reconnect on open when Client ID is already saved
   useEffect(() => {
-    if (!googleClientId) return;
-    const cached = readCachedGoogleSession(googleClientId);
+    const trimmedId = googleClientId.trim();
+    if (!trimmedId) return;
+
+    const cached = readCachedGoogleSession(trimmedId);
     if (cached) {
       setAccessToken(cached.accessToken);
       setUserProfile(cached.profile);
       void syncAllWithGoogle(cached.accessToken);
+      return;
     }
+
+    // Attempt automatic reconnect once on page load (silent fallback if iPhone Safari blocks unprompted popup)
+    if (autoConnectTriedRef.current) return;
+    autoConnectTriedRef.current = true;
+
+    let cancelled = false;
+    setSyncing(true);
+    requestGoogleAccessToken(trimmedId, 'none')
+      .then((session) => {
+        if (cancelled) return;
+        setAccessToken(session.accessToken);
+        setUserProfile(session.profile);
+        return syncAllWithGoogle(session.accessToken);
+      })
+      .catch(() => {
+        // Silently ignore (e.g., iOS Safari blocked popup without user tap); 1-tap Connect button stays ready
+        if (!cancelled) setSyncing(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [googleClientId, syncAllWithGoogle]);
 
   // Auto-refresh from Google Calendar, Tasks, and Drive when returning to the tab/app on phone or desktop

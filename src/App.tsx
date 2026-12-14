@@ -165,15 +165,26 @@ function MesWorkspace() {
 
             <button
               type="button"
-              onClick={() => setActiveView('settings')}
-              className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-xl border transition-colors cursor-pointer ${
+              onClick={() => {
+                if (!mes.isConnected && mes.googleClientId.trim()) {
+                  void mes.connectGoogle();
+                } else {
+                  setActiveView('settings');
+                }
+              }}
+              disabled={mes.syncing && !mes.isConnected}
+              className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-xl border transition-colors cursor-pointer disabled:opacity-60 ${
                 activeView === 'settings'
                   ? 'bg-indigo-600 text-white border-indigo-500'
                   : mes.isConnected
                     ? 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30 hover:bg-emerald-500/25'
                     : 'bg-amber-500/15 text-amber-200 border-amber-500/30 hover:bg-amber-500/25'
               }`}
-              title="Settings & Google Connections"
+              title={
+                !mes.isConnected && mes.googleClientId.trim()
+                  ? 'Tap to connect Google Account'
+                  : 'Settings & Google Connections'
+              }
             >
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
@@ -181,7 +192,11 @@ function MesWorkspace() {
                 }`}
               />
               <span className="hidden sm:inline">
-                {mes.isConnected ? 'Synced' : 'Connect'}
+                {mes.isConnected
+                  ? 'Synced'
+                  : mes.syncing
+                    ? 'Connecting...'
+                    : 'Connect'}
               </span>
               <Settings className="w-3.5 h-3.5 shrink-0" />
             </button>
@@ -212,9 +227,12 @@ function MesWorkspace() {
             openReminderCount={openReminderCount}
             knowledgeCount={knowledgeCount}
             isConnected={mes.isConnected}
+            hasGoogleClientId={Boolean(mes.googleClientId.trim())}
             hasAiKey={Boolean(mes.aiApiKey.trim())}
             aiProviderLabel={AI_PROVIDER_PRESETS[mes.aiProvider].label.split(' (')[0]}
+            syncing={mes.syncing}
             sending={mes.sending}
+            onConnectGoogle={mes.connectGoogle}
             onSendMessage={mes.sendMessage}
             onConfirmCalendar={mes.confirmCalendarProposal}
             onDismissCalendar={mes.dismissCalendarProposal}

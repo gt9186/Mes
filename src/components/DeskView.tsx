@@ -28,9 +28,12 @@ interface DeskViewProps {
   openReminderCount: number;
   knowledgeCount: number;
   isConnected: boolean;
+  hasGoogleClientId: boolean;
   hasAiKey: boolean;
   aiProviderLabel: string;
+  syncing: boolean;
   sending: boolean;
+  onConnectGoogle: () => Promise<boolean>;
   onSendMessage: (text: string, file?: File | null) => Promise<void>;
   onConfirmCalendar: (messageId: string, proposal: ProposedCalendarEvent) => Promise<void>;
   onDismissCalendar: (messageId: string, proposalId: string) => Promise<void>;
@@ -296,9 +299,12 @@ export function DeskView({
   openReminderCount,
   knowledgeCount,
   isConnected,
+  hasGoogleClientId,
   hasAiKey,
   aiProviderLabel,
+  syncing,
   sending,
+  onConnectGoogle,
   onSendMessage,
   onConfirmCalendar,
   onDismissCalendar,
@@ -403,26 +409,44 @@ export function DeskView({
         </div>
       </div>
 
-      {/* Slim Connection Prompt (hidden once Google + AI are both connected) */}
+      {/* Slim Connection Prompt (1-tap direct Google connect when Client ID is already saved) */}
       {(!isConnected || !hasAiKey) && (
         <div className="mes-card rounded-2xl p-4 border-l-4 border-l-indigo-600 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3 text-xs text-slate-700">
             <Sparkles className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              {!isConnected && !hasAiKey
-                ? 'Preview Mode is active. Connect your Google Account and DeepSeek API key in Settings to sync privately across desktop and phone.'
-                : !isConnected
-                  ? `${aiProviderLabel} is configured. Sign in with Google in Settings to sync your real Calendar, Reminders, and private Drive Knowledge Base.`
-                  : 'Google is connected. Add your DeepSeek API key in Settings to activate live note cleansing and Q&A.'}
+              {!isConnected && hasGoogleClientId
+                ? 'Your Google credentials are ready. Tap Connect Google Account to sync your live Calendar, Reminders, and private Drive.'
+                : !isConnected && !hasAiKey
+                  ? 'Preview Mode is active. Connect your Google Account and DeepSeek API key in Settings to sync privately across desktop and phone.'
+                  : !isConnected
+                    ? `${aiProviderLabel} is configured. Sign in with Google in Settings to sync your real Calendar, Reminders, and private Drive Knowledge Base.`
+                    : 'Google is connected. Add your DeepSeek API key in Settings to activate live note cleansing and Q&A.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('settings')}
-            className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-colors cursor-pointer shrink-0 self-start sm:self-center"
-          >
-            Open Settings
-          </button>
+          {!isConnected && hasGoogleClientId ? (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={() => void onConnectGoogle()}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition-colors cursor-pointer shrink-0 self-start sm:self-center disabled:opacity-60"
+            >
+              {syncing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>{syncing ? 'Connecting...' : 'Connect Google Account'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-colors cursor-pointer shrink-0 self-start sm:self-center"
+            >
+              Open Settings
+            </button>
+          )}
         </div>
       )}
 

@@ -8,7 +8,8 @@ export const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/userinfo.profile',
 ].join(' ');
 
-const SESSION_TOKEN_KEY = 'mes.googleAuthSession.v1';
+const SESSION_TOKEN_KEY = 'mes.googleAuthSession.v2';
+const HINT_EMAIL_KEY = 'mes.googleHintEmail.v2';
 
 interface StoredAuthSession {
   accessToken: string;
@@ -36,6 +37,7 @@ declare global {
           initTokenClient: (config: {
             client_id: string;
             scope: string;
+            hint?: string;
             callback: (response: GisTokenResponse) => void;
             error_callback?: (error: { type?: string; message?: string }) => void;
           }) => GisTokenClient;
@@ -118,9 +120,17 @@ export async function fetchGoogleUserProfile(
   }
 }
 
+export function readSavedGoogleHintEmail(): string {
+  try {
+    return localStorage.getItem(HINT_EMAIL_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
 export function readCachedGoogleSession(expectedClientId: string): StoredAuthSession | null {
   try {
-    const raw = sessionStorage.getItem(SESSION_TOKEN_KEY);
+    const raw = localStorage.getItem(SESSION_TOKEN_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredAuthSession>;
     if (
@@ -129,7 +139,7 @@ export function readCachedGoogleSession(expectedClientId: string): StoredAuthSes
       parsed.clientId !== expectedClientId ||
       Date.now() > parsed.expiresAt - 60_000
     ) {
-      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+      localStorage.removeItem(SESSION_TOKEN_KEY);
       return null;
     }
     return {
@@ -145,7 +155,8 @@ export function readCachedGoogleSession(expectedClientId: string): StoredAuthSes
 
 export function clearCachedGoogleSession(): void {
   try {
-    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    localStorage.removeItem(SESSION_TOKEN_KEY);
+    sessionStorage.removeItem('mes.googleAuthSession.v1');
   } catch {
     // Ignore storage errors
   }
@@ -153,7 +164,8 @@ export function clearCachedGoogleSession(): void {
 
 export async function requestGoogleAccessToken(
   clientId: string,
-  prompt: '' | 'consent' | 'select_account' = ''
+  prompt: '' | 'none' | 'consent' | 'select_account' = '',
+  hintEmail?: string
 ): Promise<StoredAuthSession> {
   const trimmed = clientId.trim();
   if (!trimmed) {
@@ -167,10 +179,13 @@ export async function requestGoogleAccessToken(
     throw new Error('Google Identity Services failed to initialize.');
   }
 
+  const effectiveHint = (hintEmail || readSavedGoogleHintEmail()).trim() || undefined;
+
   const tokenResp = await new Promise<GisTokenResponse>((resolve, reject) => {
     const client = oauth2.initTokenClient({
       client_id: trimmed,
       scope: GOOGLE_SCOPES,
+      hint: effectiveHint,
       callback: (resp) => {
         if (resp.error) {
           reject(new Error(resp.error_description || resp.error));
@@ -200,7 +215,10 @@ export async function requestGoogleAccessToken(
   };
 
   try {
-    sessionStorage.setItem(SESSION_TOKEN_KEY, JSON.stringify(session));
+    localStorage.setItem(SESSION_TOKEN_KEY, JSON.stringify(session));
+    if (profile?.email) {
+      localStorage.setItem(HINT_EMAIL_KEY, profile.email);
+    }
   } catch {
     // Ignore storage errors
   }
