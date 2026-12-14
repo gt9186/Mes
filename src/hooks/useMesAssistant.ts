@@ -209,6 +209,7 @@ export function useMesAssistant() {
   const [reminders, setReminders] = useState<ReminderItem[]>(() => createDemoReminders());
 
   const driveHandlesRef = useRef<DriveVaultHandles | null>(null);
+  const lastSyncMsRef = useRef<number>(0);
   // In-memory local blobs for preview/download in demo mode before Drive is connected
   const demoBlobsRef = useRef<Map<string, Blob>>(new Map());
 
@@ -252,17 +253,17 @@ export function useMesAssistant() {
           );
         }
 
-        // Sync AI settings from private Drive settings if configured there
-        if (driveData.settings?.aiProvider && isAiProvider(driveData.settings.aiProvider)) {
-          const p = driveData.settings.aiProvider;
-          setAiProviderState(p);
-          try {
-            localStorage.setItem(LS_AI_PROVIDER, p);
-          } catch {
-            // ignore
-          }
-        }
+        // Sync AI settings bidirectionally with private Drive settings
         if (driveData.settings?.aiApiKey) {
+          if (driveData.settings.aiProvider && isAiProvider(driveData.settings.aiProvider)) {
+            const p = driveData.settings.aiProvider;
+            setAiProviderState(p);
+            try {
+              localStorage.setItem(LS_AI_PROVIDER, p);
+            } catch {
+              // ignore
+            }
+          }
           const clean = sanitizeApiKey(driveData.settings.aiApiKey);
           if (clean) {
             setAiApiKeyState(clean);
@@ -272,24 +273,53 @@ export function useMesAssistant() {
               // ignore
             }
           }
-        }
-        if (driveData.settings?.aiModel) {
-          setAiModelState(driveData.settings.aiModel);
+          if (driveData.settings.aiModel) {
+            setAiModelState(driveData.settings.aiModel);
+            try {
+              localStorage.setItem(LS_AI_MODEL, driveData.settings.aiModel);
+            } catch {
+              // ignore
+            }
+          }
+          if (typeof driveData.settings.aiBaseUrl === 'string') {
+            setAiBaseUrlState(driveData.settings.aiBaseUrl);
+            try {
+              localStorage.setItem(LS_AI_BASE_URL, driveData.settings.aiBaseUrl);
+            } catch {
+              // ignore
+            }
+          }
+        } else {
+          // If user saved an AI key locally before signing into Google, push it up to Drive now
+          let localKey = '';
+          let localProv: AiProvider = DEFAULT_AI_PROVIDER;
+          let localMod = AI_PROVIDER_PRESETS[DEFAULT_AI_PROVIDER].defaultModel;
+          let localBase = '';
           try {
-            localStorage.setItem(LS_AI_MODEL, driveData.settings.aiModel);
+            localKey = sanitizeApiKey(localStorage.getItem(LS_AI_API_KEY) || '');
+            const p = localStorage.getItem(LS_AI_PROVIDER);
+            if (isAiProvider(p)) localProv = p;
+            localMod =
+              localStorage.getItem(LS_AI_MODEL) || AI_PROVIDER_PRESETS[localProv].defaultModel;
+            localBase = localStorage.getItem(LS_AI_BASE_URL) || '';
           } catch {
             // ignore
           }
-        }
-        if (typeof driveData.settings?.aiBaseUrl === 'string') {
-          setAiBaseUrlState(driveData.settings.aiBaseUrl);
-          try {
-            localStorage.setItem(LS_AI_BASE_URL, driveData.settings.aiBaseUrl);
-          } catch {
-            // ignore
+          if (localKey && driveHandlesRef.current) {
+            driveHandlesRef.current = await saveSettingsToDrive(
+              token,
+              driveHandlesRef.current,
+              {
+                aiProvider: localProv,
+                aiApiKey: localKey,
+                aiModel: localMod,
+                aiBaseUrl: localBase,
+              }
+            );
           }
         }
 
+        lastSyncMsRef.current = Date.now();
         setLastSyncedAt(new Date().toISOString());
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Google sync failed.';
@@ -318,6 +348,22 @@ export function useMesAssistant() {
       void syncAllWithGoogle(cached.accessToken);
     }
   }, [googleClientId, syncAllWithGoogle]);
+
+  // Auto-refresh from Google Calendar, Tasks, and Drive when returning to the tab/app on phone or desktop
+  useEffect(() => {
+    if (!accessToken) return;
+    function handleResume() {
+      if (document.visibilityState === 'visible' && Date.now() - lastSyncMsRef.current > 15_000) {
+        void syncAllWithGoogle(accessToken!);
+      }
+    }
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+    return () => {
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+    };
+  }, [accessToken, syncAllWithGoogle]);
 
   const connectGoogle = useCallback(async () => {
     if (!googleClientId.trim()) {

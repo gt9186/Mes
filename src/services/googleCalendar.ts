@@ -77,6 +77,7 @@ export async function listUpcomingCalendarEvents(
   const res = await fetch(
     `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`,
     {
+      cache: 'no-store',
       headers: { Authorization: `Bearer ${accessToken}` },
     }
   );

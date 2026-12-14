@@ -29,6 +29,7 @@ async function driveJsonFetch<T>(
   init?: RequestInit
 ): Promise<T> {
   const res = await fetch(url, {
+    cache: 'no-store',
     ...init,
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -148,6 +149,7 @@ async function downloadJsonFile<T>(
   const res = await fetch(
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
     {
+      cache: 'no-store',
       headers: { Authorization: `Bearer ${accessToken}` },
     }
   );
@@ -275,6 +277,7 @@ export async function downloadFileFromDriveVault(
   const res = await fetch(
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?alt=media`,
     {
+      cache: 'no-store',
       headers: { Authorization: `Bearer ${accessToken}` },
     }
   );

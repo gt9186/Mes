@@ -93,6 +93,7 @@ export async function listGoogleReminders(accessToken: string): Promise<Reminder
   const res = await fetch(
     `https://tasks.googleapis.com/tasks/v1/lists/@default/tasks?${params.toString()}`,
     {
+      cache: 'no-store',
       headers: { Authorization: `Bearer ${accessToken}` },
     }
   );

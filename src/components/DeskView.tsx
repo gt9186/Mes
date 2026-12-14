@@ -413,7 +413,7 @@ export function DeskView({
             {formattedDate}
           </p>
           <h1 className="text-xl font-bold tracking-tight text-slate-900 mt-0.5">
-            {greeting} — here&apos;s your desk.
+            {greeting}, Gary!
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
