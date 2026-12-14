@@ -81,10 +81,10 @@ function BulletNotes({ text, accent = 'slate' }: { text: string; accent?: 'slate
         : 'bg-slate-400';
 
   return (
-    <ul className="space-y-1.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+    <ul className="space-y-2 text-sm text-slate-700 leading-relaxed">
       {points.map((point, idx) => (
-        <li key={idx} className="flex items-start gap-2">
-          <span className={`w-1.5 h-1.5 rounded-full ${dotCls} shrink-0 mt-2`} aria-hidden="true" />
+        <li key={idx} className="flex items-start gap-2.5">
+          <span className={`w-1.5 h-1.5 rounded-full ${dotCls} shrink-0 mt-2.5`} aria-hidden="true" />
           <span className="min-w-0">{point}</span>
         </li>
       ))}
@@ -230,7 +230,7 @@ export function KnowledgeBaseView({
           </p>
         </div>
 
-        <div className="relative w-full sm:w-80">
+        <div className="relative w-full sm:w-96">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
@@ -286,7 +286,7 @@ export function KnowledgeBaseView({
           <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Cleansed Briefs
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {filteredBriefs.map((brief) => {
               const cat = CATEGORY_STYLE[brief.category] || CATEGORY_STYLE.general;
               return (
@@ -320,10 +320,10 @@ export function KnowledgeBaseView({
                       </button>
                     </div>
                   </div>
-                  <h3 className="text-sm font-semibold text-slate-900">{brief.title}</h3>
+                  <h3 className="text-base font-semibold text-slate-900">{brief.title}</h3>
                   <BulletNotes text={brief.summary} accent="emerald" />
                 </div>
-                <p className="text-[11px] text-slate-400 pt-2.5 border-t border-slate-100 font-mono">
+                <p className="text-xs text-slate-400 pt-2.5 border-t border-slate-100 font-mono">
                   {brief.sourceLabel} · {brief.createdAt.slice(0, 10)}
                 </p>
               </article>
@@ -339,7 +339,7 @@ export function KnowledgeBaseView({
           <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             People &amp; Organizations
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {filteredEntities.map((entity) => {
               const rels = entityRelations.filter(
                 (r) => r.sourceId === entity.id || r.targetId === entity.id

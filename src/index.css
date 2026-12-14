@@ -9,11 +9,18 @@
 @layer base {
   html {
     font-family: var(--font-sans);
+    font-size: 17.5px;
     color: #0f172a;
     background-color: #e9eef5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (min-width: 768px) {
+    html {
+      font-size: 18px;
+    }
   }
 
   body {

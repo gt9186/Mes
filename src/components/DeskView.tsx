@@ -366,19 +366,19 @@ export function DeskView({
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-6">
       {/* Executive Greeting & 1-Tap Section Jump Pills */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-indigo-700/80">
             {formattedDate}
           </p>
-          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900 mt-1">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-1">
             {greeting}, Gary!
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2.5 text-sm">
           <button
             type="button"
             onClick={() => onNavigate('schedule')}
@@ -462,15 +462,15 @@ export function DeskView({
           dragging ? 'ring-2 ring-indigo-500' : ''
         }`}
       >
-        <div className="mes-card-header px-5 py-4 flex items-center justify-between gap-3">
+        <div className="mes-card-header px-5 sm:px-6 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="./mes-icon.png"
               alt="Mes"
-              className="w-9 h-9 rounded-xl object-cover shadow-xs shrink-0"
+              className="w-10 h-10 rounded-xl object-cover shadow-xs shrink-0"
             />
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-900 truncate">
+              <h2 className="text-base font-semibold text-slate-900 truncate">
                 Message Mes
               </h2>
               <p className="text-xs text-slate-500 truncate">
@@ -478,13 +478,13 @@ export function DeskView({
               </p>
             </div>
           </div>
-          <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full shrink-0">
+          <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full shrink-0">
             {hasAiKey ? `${aiProviderLabel} Live` : 'Preview'}
           </span>
         </div>
 
         {/* Composer */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-3 bg-white">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-3.5 bg-white">
           {attachedFile && (
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
               <span className="flex items-center gap-2 min-w-0">
@@ -520,7 +520,7 @@ export function DeskView({
                 }
               }}
               placeholder="Text Mes a note, meeting, reminder, or drop a file to keep..."
-              className="w-full px-2.5 py-1.5 text-sm bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none resize-none"
+              className="w-full px-3 py-2 text-base bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none resize-none"
             />
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 px-1">
               <label
@@ -574,9 +574,9 @@ export function DeskView({
 
         {/* Short Message Record */}
         {(visibleMessages.length > 0 || sending) && (
-          <div className="border-t border-slate-200/80 bg-[#f7f9fc] px-4 sm:px-5 py-4 space-y-3">
+          <div className="border-t border-slate-200/80 bg-[#f7f9fc] px-4 sm:px-6 py-4 sm:py-5 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Recent Exchange
               </span>
               {(hiddenCount > 0 || showAllRecent) && messages.length > 3 && (

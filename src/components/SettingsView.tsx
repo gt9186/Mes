@@ -174,7 +174,7 @@ export function SettingsView({
   }
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="space-y-6 max-w-4xl">
       <div>
         <p className="text-xs font-semibold uppercase tracking-widest text-indigo-700/80">
           Private Configuration
