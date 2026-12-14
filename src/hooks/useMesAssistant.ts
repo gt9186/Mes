@@ -14,6 +14,7 @@ import {
 } from '../services/geminiAssistant';
 import {
   clearCachedGoogleSession,
+  loadGoogleIdentityScript,
   readCachedGoogleSession,
   requestGoogleAccessToken,
   revokeGoogleSession,
@@ -55,6 +56,59 @@ const LS_AI_PROVIDER = 'mes.aiProvider.v2';
 const LS_AI_API_KEY = 'mes.aiApiKey.v2';
 const LS_AI_MODEL = 'mes.aiModel.v2';
 const LS_AI_BASE_URL = 'mes.aiBaseUrl.v2';
+const LS_CACHED_WORKSPACE = 'mes.cachedWorkspace.v1';
+
+interface CachedWorkspaceSnapshot {
+  store: KnowledgeBaseStore;
+  events: CalendarEvent[];
+  reminders: ReminderItem[];
+  cachedAt: string;
+}
+
+function readCachedWorkspace(): CachedWorkspaceSnapshot | null {
+  try {
+    const raw = localStorage.getItem(LS_CACHED_WORKSPACE);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedWorkspaceSnapshot>;
+    if (!parsed.store || !Array.isArray(parsed.events) || !Array.isArray(parsed.reminders)) {
+      return null;
+    }
+    return {
+      store: normalizeKnowledgeBase(parsed.store),
+      events: parsed.events,
+      reminders: parsed.reminders,
+      cachedAt: parsed.cachedAt || '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedWorkspace(
+  store: KnowledgeBaseStore,
+  events: CalendarEvent[],
+  reminders: ReminderItem[]
+): void {
+  try {
+    const payload: CachedWorkspaceSnapshot = {
+      store,
+      events,
+      reminders,
+      cachedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(LS_CACHED_WORKSPACE, JSON.stringify(payload));
+  } catch {
+    // Ignore quota/storage errors
+  }
+}
+
+function clearCachedWorkspace(): void {
+  try {
+    localStorage.removeItem(LS_CACHED_WORKSPACE);
+  } catch {
+    // Ignore
+  }
+}
 
 function isAiProvider(val: unknown): val is AiProvider {
   return (
@@ -204,9 +258,17 @@ export function useMesAssistant() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
 
-  const [store, setStore] = useState<KnowledgeBaseStore>(() => createDemoKnowledgeBase());
-  const [events, setEvents] = useState<CalendarEvent[]>(() => createDemoCalendarEvents());
-  const [reminders, setReminders] = useState<ReminderItem[]>(() => createDemoReminders());
+  const initialSnapshot = useRef<CachedWorkspaceSnapshot | null>(readCachedWorkspace());
+
+  const [store, setStore] = useState<KnowledgeBaseStore>(
+    () => initialSnapshot.current?.store ?? createDemoKnowledgeBase()
+  );
+  const [events, setEvents] = useState<CalendarEvent[]>(
+    () => initialSnapshot.current?.events ?? createDemoCalendarEvents()
+  );
+  const [reminders, setReminders] = useState<ReminderItem[]>(
+    () => initialSnapshot.current?.reminders ?? createDemoReminders()
+  );
 
   const driveHandlesRef = useRef<DriveVaultHandles | null>(null);
   const lastSyncMsRef = useRef<number>(0);
@@ -215,6 +277,13 @@ export function useMesAssistant() {
   const demoBlobsRef = useRef<Map<string, Blob>>(new Map());
 
   const isConnected = Boolean(accessToken);
+
+  // Keep local snapshot fresh whenever connected data changes
+  useEffect(() => {
+    if (isConnected) {
+      writeCachedWorkspace(store, events, reminders);
+    }
+  }, [isConnected, store, events, reminders]);
 
   const persistKbToDrive = useCallback(
     async (nextStore: KnowledgeBaseStore, tokenOverride?: string) => {
@@ -244,6 +313,7 @@ export function useMesAssistant() {
 
         const loadedKb = normalizeKnowledgeBase(driveData.store);
         setStore(loadedKb);
+        writeCachedWorkspace(loadedKb, calEvents, taskReminders);
 
         // If this is a brand new Drive vault, persist the initial file
         if (!driveData.handles.kbFileId) {
@@ -339,7 +409,12 @@ export function useMesAssistant() {
     []
   );
 
-  // Auto-resume cached session OR silently attempt Google reconnect on open when Client ID is already saved
+  // Preload Google Identity Services script early so user clicks fire requestAccessToken synchronously
+  useEffect(() => {
+    void loadGoogleIdentityScript().catch(() => {});
+  }, []);
+
+  // Auto-resume cached session OR attempt Google reconnect on open when Client ID is already saved
   useEffect(() => {
     const trimmedId = googleClientId.trim();
     if (!trimmedId) return;
@@ -352,21 +427,25 @@ export function useMesAssistant() {
       return;
     }
 
-    // Attempt automatic reconnect once on page load (silent fallback if iPhone Safari blocks unprompted popup)
+    // Attempt automatic reconnect once on page load.
+    // Works automatically when browser permits popups for this origin; degrades silently if blocked.
     if (autoConnectTriedRef.current) return;
     autoConnectTriedRef.current = true;
 
     let cancelled = false;
     setSyncing(true);
-    requestGoogleAccessToken(trimmedId, 'none')
+    requestGoogleAccessToken(trimmedId, '')
       .then((session) => {
         if (cancelled) return;
         setAccessToken(session.accessToken);
         setUserProfile(session.profile);
         return syncAllWithGoogle(session.accessToken);
       })
-      .catch(() => {
-        // Silently ignore (e.g., iOS Safari blocked popup without user tap); 1-tap Connect button stays ready
+      .catch((err) => {
+        console.info(
+          '[Mes] Auto-connect paused (browser blocked unprompted popup or interaction required):',
+          err instanceof Error ? err.message : err
+        );
         if (!cancelled) setSyncing(false);
       });
 
@@ -413,6 +492,7 @@ export function useMesAssistant() {
 
   const disconnectGoogle = useCallback(() => {
     revokeGoogleSession(accessToken);
+    clearCachedWorkspace();
     setAccessToken(null);
     setUserProfile(null);
     driveHandlesRef.current = null;

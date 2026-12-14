@@ -130,7 +130,16 @@ export function readSavedGoogleHintEmail(): string {
 
 export function readCachedGoogleSession(expectedClientId: string): StoredAuthSession | null {
   try {
-    const raw = localStorage.getItem(SESSION_TOKEN_KEY);
+    let raw = localStorage.getItem(SESSION_TOKEN_KEY);
+    // Migrate any still-valid legacy sessionStorage token seamlessly
+    if (!raw) {
+      const legacy = sessionStorage.getItem('mes.googleAuthSession.v1');
+      if (legacy) {
+        raw = legacy;
+        localStorage.setItem(SESSION_TOKEN_KEY, legacy);
+        sessionStorage.removeItem('mes.googleAuthSession.v1');
+      }
+    }
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredAuthSession>;
     if (
@@ -172,7 +181,10 @@ export async function requestGoogleAccessToken(
     throw new Error('Google OAuth Client ID is required before signing in.');
   }
 
-  await loadGoogleIdentityScript();
+  // Only await script loading if GIS isn't already loaded — keeps click-triggered calls 100% synchronous
+  if (!window.google?.accounts?.oauth2) {
+    await loadGoogleIdentityScript();
+  }
 
   const oauth2 = window.google?.accounts?.oauth2;
   if (!oauth2) {
