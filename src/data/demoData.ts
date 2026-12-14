@@ -112,6 +112,9 @@ export function createDemoKnowledgeBase(): KnowledgeBaseStore {
         pinned: true,
         sourceLabel: 'Comms Tech Note',
         createdAt: now,
+        topicCluster: 'Gate B & VIP Screening',
+        semanticTags: ['radio', 'comms', 'walkie-talkie', 'dead spot', 'backup channel', '無線電', '備用頻道'],
+        linkedEntityIds: ['ent_alex_mercer'],
       },
       {
         id: 'brief_freight_curfew',
@@ -122,6 +125,9 @@ export function createDemoKnowledgeBase(): KnowledgeBaseStore {
         pinned: true,
         sourceLabel: 'Production Ops Memo',
         createdAt: now,
+        topicCluster: 'Loading Dock & Vendors',
+        semanticTags: ['freight', 'truck', 'curfew', 'delivery', 'av rigging', '貨運', '卸貨區'],
+        linkedEntityIds: ['ent_apex_security'],
       },
     ],
     keptFiles: [
@@ -141,6 +147,9 @@ export function createDemoKnowledgeBase(): KnowledgeBaseStore {
         category: 'vip_access',
         pinned: true,
         createdAt: now,
+        topicCluster: 'Gate B & VIP Screening',
+        semanticTags: ['vip', 'protocol', 'magnetometer', 'motorcade', '貴賓安檢'],
+        linkedEntityIds: ['ent_alex_mercer', 'ent_apex_security'],
       },
     ],
     entities: [
@@ -152,6 +161,8 @@ export function createDemoKnowledgeBase(): KnowledgeBaseStore {
         notes: '- Primary escalation lead for Gate B screening\n- Coordinates VIP motorcade handoff',
         externalUrl: '',
         createdAt: now,
+        aliases: ['Alex', 'Mercer'],
+        semanticTags: ['escalation', 'gate b', 'vip', 'perimeter lead'],
       },
       {
         id: 'ent_apex_security',
@@ -161,6 +172,8 @@ export function createDemoKnowledgeBase(): KnowledgeBaseStore {
         notes: '- Supplies licensed K9 sweep teams\n- Provides credentialed perimeter supervisors',
         externalUrl: '',
         createdAt: now,
+        aliases: ['Apex Security', 'Apex'],
+        semanticTags: ['k9', 'vendor', 'screening contractor', '保安承辦商'],
       },
     ],
     entityRelations: [
@@ -173,6 +186,16 @@ export function createDemoKnowledgeBase(): KnowledgeBaseStore {
         createdAt: now,
       },
     ],
+    topicSummaries: {
+      'Gate B & VIP Screening':
+        '- Primary screening at Gate B uses encrypted Ops Ch 2 with Ops Ch 4 as concourse dead-spot backup\n- Escalation and VIP motorcade handoff are led by Alex Mercer (Apex Event Security Corp)',
+      'Loading Dock & Vendors':
+        '- Strict 11:00 AM freight cutoff for AV rigging trucks at Loading Dock East prior to pedestrian screening',
+    },
+    dreamInsights: [
+      'Cross-link verified: Alex Mercer connects Gate B radio protocol, VIP arrival file, and Apex Event Security Corp.',
+    ],
+    lastDreamAt: now,
     messages: [
       {
         id: 'msg_welcome',

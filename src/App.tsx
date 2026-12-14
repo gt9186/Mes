@@ -26,6 +26,10 @@ function MesWorkspace() {
   const mes = useMesAssistant();
   const [activeView, setActiveView] = useState<NavView>('desk');
   const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [kbFocusTarget, setKbFocusTarget] = useState<{
+    query?: string;
+    entityId?: string;
+  } | null>(null);
 
   const { searchAll, totalIndexed } = useGlobalSearch({
     briefs: mes.store.briefs,
@@ -51,6 +55,26 @@ function MesWorkspace() {
     if (doc.kind === 'event' || doc.kind === 'reminder') {
       setActiveView('schedule');
       return;
+    }
+    if (doc.kind === 'entity') {
+      setKbFocusTarget({ entityId: doc.recordId });
+    } else {
+      setKbFocusTarget({ query: doc.title });
+    }
+    setActiveView('knowledge');
+  }
+
+  function handleOpenCitation(citationTitle: string) {
+    const clean = citationTitle.trim().toLowerCase();
+    const matchedEntity = mes.store.entities.find(
+      (e) =>
+        e.name.toLowerCase() === clean ||
+        (e.aliases || []).some((a) => a.toLowerCase() === clean)
+    );
+    if (matchedEntity) {
+      setKbFocusTarget({ entityId: matchedEntity.id });
+    } else {
+      setKbFocusTarget({ query: citationTitle });
     }
     setActiveView('knowledge');
   }
@@ -239,6 +263,7 @@ function MesWorkspace() {
             onDismissCalendar={mes.dismissCalendarProposal}
             onConfirmReminder={mes.confirmReminderProposal}
             onDismissReminder={mes.dismissReminderProposal}
+            onOpenCitation={handleOpenCitation}
             onNavigate={(view) => setActiveView(view)}
           />
         )}
@@ -249,8 +274,22 @@ function MesWorkspace() {
             keptFiles={mes.store.keptFiles}
             entities={mes.store.entities}
             entityRelations={mes.store.entityRelations}
+            topicSummaries={mes.store.topicSummaries}
+            dreamInsights={mes.store.dreamInsights}
+            lastDreamAt={mes.store.lastDreamAt}
+            events={mes.events}
+            reminders={mes.reminders}
+            dreaming={mes.dreaming}
+            dreamProposal={mes.dreamProposal}
+            canUndoDream={mes.canUndoDream}
+            focusTarget={kbFocusTarget}
+            onClearFocusTarget={() => setKbFocusTarget(null)}
             onToggleBriefPin={mes.toggleBriefPin}
             onDeleteBrief={mes.deleteBrief}
+            onStartDream={mes.startDream}
+            onApplyDream={mes.applyDream}
+            onDismissDream={mes.dismissDream}
+            onUndoDream={mes.undoLastDream}
             onFetchKeptFileBlob={mes.fetchKeptFileBlob}
           />
         )}

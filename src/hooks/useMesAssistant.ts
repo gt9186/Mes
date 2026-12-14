@@ -4,6 +4,7 @@ import {
   createDemoKnowledgeBase,
   createDemoReminders,
 } from '../data/demoData';
+import { runKnowledgeDream } from '../services/dreamEngine';
 import {
   AI_PROVIDER_PRESETS,
   DEFAULT_AI_PROVIDER,
@@ -40,9 +41,9 @@ import {
 import {
   makeId,
   safeHttpUrl,
-  todayDateKey,
   type CalendarEvent,
   type ChatMessage,
+  type DreamProposal,
   type EntityItem,
   type GoogleUserProfile,
   type KnowledgeBaseStore,
@@ -150,6 +151,12 @@ function normalizeKnowledgeBase(raw: Partial<KnowledgeBaseStore> | null): Knowle
     entities: Array.isArray(raw.entities) ? raw.entities : [],
     entityRelations: Array.isArray(raw.entityRelations) ? raw.entityRelations : [],
     messages: Array.isArray(raw.messages) ? raw.messages : [],
+    topicSummaries:
+      raw.topicSummaries && typeof raw.topicSummaries === 'object'
+        ? raw.topicSummaries
+        : undefined,
+    dreamInsights: Array.isArray(raw.dreamInsights) ? raw.dreamInsights : undefined,
+    lastDreamAt: typeof raw.lastDreamAt === 'string' ? raw.lastDreamAt : undefined,
   };
 }
 
@@ -255,6 +262,9 @@ export function useMesAssistant() {
   const [userProfile, setUserProfile] = useState<GoogleUserProfile | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [sending, setSending] = useState(false);
+  const [dreaming, setDreaming] = useState(false);
+  const [dreamProposal, setDreamProposal] = useState<DreamProposal | null>(null);
+  const [preDreamSnapshot, setPreDreamSnapshot] = useState<KnowledgeBaseStore | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
 
@@ -658,6 +668,8 @@ export function useMesAssistant() {
               pinned: b.pinned,
               sourceLabel: file ? file.name : 'Message to Mes',
               createdAt: replyTime,
+              topicCluster: b.topicCluster,
+              semanticTags: b.semanticTags,
             },
             ...nextBriefs,
           ];
@@ -1059,6 +1071,162 @@ export function useMesAssistant() {
     [persistKbToDrive, store]
   );
 
+  const startDream = useCallback(async () => {
+    setDreaming(true);
+    setSyncError(null);
+    try {
+      const proposal = await runKnowledgeDream({
+        provider: aiProvider,
+        apiKey: aiApiKey,
+        model: aiModel,
+        baseUrl: aiBaseUrl,
+        store,
+      });
+      setDreamProposal(proposal);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Dream consolidation failed.');
+    } finally {
+      setDreaming(false);
+    }
+  }, [aiApiKey, aiBaseUrl, aiModel, aiProvider, store]);
+
+  const applyDream = useCallback(async () => {
+    if (!dreamProposal) return;
+    const now = new Date().toISOString();
+
+    // Save snapshot for 1-tap Undo before applying non-destructive Dream layer
+    setPreDreamSnapshot(store);
+
+    // 1. Add any newly discovered entities & merge aliases/semanticTags onto existing entities
+    let nextEntities = [...store.entities];
+    const entityUpdateMap = new Map(dreamProposal.entityUpdates.map((u) => [u.id, u]));
+
+    nextEntities = nextEntities.map((e) => {
+      const upd = entityUpdateMap.get(e.id);
+      if (!upd) return e;
+      return {
+        ...e,
+        aliases: Array.from(new Set([...(e.aliases || []), ...upd.aliases])),
+        semanticTags: Array.from(new Set([...(e.semanticTags || []), ...upd.semanticTags])),
+      };
+    });
+
+    for (const ne of dreamProposal.newEntities) {
+      const res = upsertEntityInList(nextEntities, ne, now);
+      nextEntities = res.entities;
+      if (res.entity) {
+        nextEntities = nextEntities.map((item) =>
+          item.id === res.entity!.id
+            ? {
+                ...item,
+                aliases: Array.from(new Set([...(item.aliases || []), ...ne.aliases])),
+                semanticTags: Array.from(
+                  new Set([...(item.semanticTags || []), ...ne.semanticTags])
+                ),
+              }
+            : item
+        );
+      }
+    }
+
+    // 2. Add newly inferred relations (deduplicated)
+    let nextRelations = [...store.entityRelations];
+    for (const rel of dreamProposal.newRelations) {
+      const srcRes = upsertEntityInList(nextEntities, { name: rel.sourceName, kind: 'person' }, now);
+      nextEntities = srcRes.entities;
+      const tgtRes = upsertEntityInList(
+        nextEntities,
+        { name: rel.targetName, kind: 'corporation' },
+        now
+      );
+      nextEntities = tgtRes.entities;
+      if (!srcRes.entity || !tgtRes.entity || srcRes.entity.id === tgtRes.entity.id) continue;
+
+      const dup = nextRelations.some(
+        (r) =>
+          r.sourceId === srcRes.entity!.id &&
+          r.targetId === tgtRes.entity!.id &&
+          r.relationLabel.toLowerCase() === rel.relationLabel.toLowerCase()
+      );
+      if (!dup) {
+        nextRelations = [
+          ...nextRelations,
+          {
+            id: makeId('rel'),
+            sourceId: srcRes.entity.id,
+            targetId: tgtRes.entity.id,
+            relationLabel: rel.relationLabel,
+            notes: rel.notes,
+            createdAt: now,
+          },
+        ];
+      }
+    }
+
+    // 3. Apply non-destructive metadata to briefs & kept files (NEVER touches original title or summary!)
+    const briefUpdateMap = new Map(dreamProposal.briefUpdates.map((u) => [u.id, u]));
+    const nextBriefs = store.briefs.map((b) => {
+      const upd = briefUpdateMap.get(b.id);
+      if (!upd) return b;
+      return {
+        ...b,
+        topicCluster: upd.topicCluster || b.topicCluster,
+        semanticTags: Array.from(new Set([...(b.semanticTags || []), ...upd.semanticTags])),
+        linkedEntityIds: Array.from(
+          new Set([...(b.linkedEntityIds || []), ...upd.linkedEntityIds])
+        ),
+      };
+    });
+
+    const fileUpdateMap = new Map(dreamProposal.fileUpdates.map((u) => [u.id, u]));
+    const nextFiles = store.keptFiles.map((f) => {
+      const upd = fileUpdateMap.get(f.id);
+      if (!upd) return f;
+      return {
+        ...f,
+        topicCluster: upd.topicCluster || f.topicCluster,
+        semanticTags: Array.from(new Set([...(f.semanticTags || []), ...upd.semanticTags])),
+        linkedEntityIds: Array.from(
+          new Set([...(f.linkedEntityIds || []), ...upd.linkedEntityIds])
+        ),
+      };
+    });
+
+    const nextStore: KnowledgeBaseStore = {
+      ...store,
+      updatedAt: now,
+      briefs: nextBriefs,
+      keptFiles: nextFiles,
+      entities: nextEntities,
+      entityRelations: nextRelations,
+      topicSummaries: {
+        ...(store.topicSummaries || {}),
+        ...dreamProposal.topicSummaries,
+      },
+      dreamInsights: dreamProposal.insights,
+      lastDreamAt: now,
+    };
+
+    setStore(nextStore);
+    setDreamProposal(null);
+    await persistKbToDrive(nextStore);
+  }, [dreamProposal, persistKbToDrive, store]);
+
+  const dismissDream = useCallback(() => {
+    setDreamProposal(null);
+  }, []);
+
+  const undoLastDream = useCallback(async () => {
+    if (!preDreamSnapshot) return;
+    const restored: KnowledgeBaseStore = {
+      ...preDreamSnapshot,
+      updatedAt: new Date().toISOString(),
+    };
+    setStore(restored);
+    setPreDreamSnapshot(null);
+    await persistKbToDrive(restored);
+  }, [persistKbToDrive, preDreamSnapshot]);
+
   const fetchKeptFileBlob = useCallback(
     async (fileId: string, driveFileId: string, mimeType: string, fallbackExcerpt: string): Promise<Blob> => {
       if (driveFileId && accessToken) {
@@ -1082,6 +1250,9 @@ export function useMesAssistant() {
     userProfile,
     syncing,
     sending,
+    dreaming,
+    dreamProposal,
+    canUndoDream: Boolean(preDreamSnapshot),
     syncError,
     clearSyncError: () => setSyncError(null),
     lastSyncedAt,
@@ -1104,6 +1275,10 @@ export function useMesAssistant() {
     removeReminder,
     toggleBriefPin,
     deleteBrief,
+    startDream,
+    applyDream,
+    dismissDream,
+    undoLastDream,
     fetchKeptFileBlob,
   };
 }

@@ -45,6 +45,10 @@ export interface KnowledgeBrief {
   pinned: boolean;
   sourceLabel: string;
   createdAt: string;
+  // Non-destructive Dream / organization metadata (ground note text stays untouched)
+  topicCluster?: string;
+  semanticTags?: string[];
+  linkedEntityIds?: string[];
 }
 
 export interface KeptFile {
@@ -61,6 +65,10 @@ export interface KeptFile {
   category: KnowledgeCategory;
   pinned: boolean;
   createdAt: string;
+  // Non-destructive Dream / organization metadata
+  topicCluster?: string;
+  semanticTags?: string[];
+  linkedEntityIds?: string[];
 }
 
 export interface EntityItem {
@@ -71,6 +79,8 @@ export interface EntityItem {
   notes: string;
   externalUrl: string;
   createdAt: string;
+  aliases?: string[];
+  semanticTags?: string[];
 }
 
 export interface EntityRelation {
@@ -128,6 +138,54 @@ export interface ChatMessage {
   citations?: string[];
 }
 
+export interface DreamBriefMetadata {
+  id: string;
+  topicCluster: string;
+  semanticTags: string[];
+  linkedEntityIds: string[];
+}
+
+export interface DreamFileMetadata {
+  id: string;
+  topicCluster: string;
+  semanticTags: string[];
+  linkedEntityIds: string[];
+}
+
+export interface DreamEntityMetadata {
+  id: string;
+  aliases: string[];
+  semanticTags: string[];
+}
+
+export interface DreamNewEntity {
+  name: string;
+  kind: EntityKind;
+  roleOrSector: string;
+  notes: string;
+  aliases: string[];
+  semanticTags: string[];
+}
+
+export interface DreamNewRelation {
+  sourceName: string;
+  targetName: string;
+  relationLabel: string;
+  notes: string;
+}
+
+export interface DreamProposal {
+  generatedAt: string;
+  summaryLine: string;
+  briefUpdates: DreamBriefMetadata[];
+  fileUpdates: DreamFileMetadata[];
+  entityUpdates: DreamEntityMetadata[];
+  newEntities: DreamNewEntity[];
+  newRelations: DreamNewRelation[];
+  topicSummaries: Record<string, string>;
+  insights: string[];
+}
+
 export interface KnowledgeBaseStore {
   version: number;
   updatedAt: string;
@@ -136,6 +194,10 @@ export interface KnowledgeBaseStore {
   entities: EntityItem[];
   entityRelations: EntityRelation[];
   messages: ChatMessage[];
+  // Non-destructive Dream intelligence layer
+  topicSummaries?: Record<string, string>;
+  dreamInsights?: string[];
+  lastDreamAt?: string;
 }
 
 export interface GoogleUserProfile {

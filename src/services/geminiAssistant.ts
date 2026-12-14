@@ -3,6 +3,7 @@ import {
   makeId,
   todayDateKey,
   type CalendarEvent,
+  type DreamProposal,
   type KnowledgeBaseStore,
   type KnowledgeCategory,
   type ProposedCalendarEvent,
@@ -10,6 +11,7 @@ import {
   type ReminderItem,
   type ReminderUrgency,
 } from '../types/mes';
+import { buildSmartRetrievedContext } from './smartRetriever';
 
 export type AiProvider = 'deepseek' | 'openrouter' | 'groq' | 'gemini' | 'custom';
 
@@ -90,6 +92,8 @@ export interface AssistantExtractedBrief {
   summary: string;
   category: KnowledgeCategory;
   pinned: boolean;
+  topicCluster?: string;
+  semanticTags?: string[];
 }
 
 export interface AssistantExtractedLink {
@@ -276,102 +280,36 @@ const GEMINI_RESPONSE_SCHEMA = {
   ],
 };
 
-function buildContextDigest(
-  store: KnowledgeBaseStore,
-  events: CalendarEvent[],
-  reminders: ReminderItem[]
-): string {
-  const today = todayDateKey(0);
-  const upcomingEvents = events
-    .slice(0, 15)
-    .map(
-      (e) =>
-        `- ${e.dateKey} ${e.isAllDay ? 'All day' : `${e.startTime}-${e.endTime}`}: ${e.title}${e.location ? ` (${e.location})` : ''}`
-    )
-    .join('\n');
-
-  const openReminders = reminders
-    .filter((r) => r.status !== 'completed')
-    .slice(0, 20)
-    .map(
-      (r) =>
-        `- [${r.urgency}] ${r.title}${r.dueDate ? ` (due ${r.dueDate}${r.dueTime ? ` ${r.dueTime}` : ''})` : ''}`
-    )
-    .join('\n');
-
-  const briefs = store.briefs
-    .slice(0, 30)
-    .map((b) => `- [${b.category}] ${b.title}: ${b.summary.slice(0, 260)}`)
-    .join('\n');
-
-  const entities = store.entities
-    .slice(0, 40)
-    .map(
-      (e) =>
-        `- ${e.name} (${e.kind}${e.roleOrSector ? `, ${e.roleOrSector}` : ''}): ${e.notes.slice(0, 180)}`
-    )
-    .join('\n');
-
-  const relations = store.entityRelations
-    .slice(0, 40)
-    .map((rel) => {
-      const s = store.entities.find((e) => e.id === rel.sourceId)?.name || rel.sourceId;
-      const t = store.entities.find((e) => e.id === rel.targetId)?.name || rel.targetId;
-      return `- ${s} — ${rel.relationLabel} → ${t}`;
-    })
-    .join('\n');
-
-  const files = store.keptFiles
-    .slice(0, 25)
-    .map(
-      (f) =>
-        `- ${f.title}${f.fileName ? ` (${f.fileName})` : ''}: ${f.summary.slice(0, 220)}`
-    )
-    .join('\n');
-
-  return [
-    `Current local date: ${today} (${new Date().toLocaleDateString([], { weekday: 'long' })})`,
-    `Local timezone: ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'}`,
-    '',
-    '### Upcoming Google Calendar Events',
-    upcomingEvents || '(none)',
-    '',
-    '### Active Reminders',
-    openReminders || '(none)',
-    '',
-    '### Knowledge Base Briefs',
-    briefs || '(none)',
-    '',
-    '### People & Organizations',
-    entities || '(none)',
-    relations ? `\nRelationships:\n${relations}` : '',
-    '',
-    '### Kept Files & Links',
-    files || '(none)',
-  ].join('\n');
-}
-
 function buildSystemPrompt(
+  queryText: string,
   store: KnowledgeBaseStore,
   events: CalendarEvent[],
   reminders: ReminderItem[],
   includeJsonSchemaText: boolean
 ): string {
+  const { digest } = buildSmartRetrievedContext({
+    queryText,
+    store,
+    events,
+    reminders,
+    todayDate: todayDateKey(0),
+  });
+
   const lines = [
-    'You are Mes, a sharp, calm executive personal assistant for a Manager (Event Security).',
-    'The user talks to you like texting a trusted assistant: they may send messy field notes, schedule updates, reminders, files to keep, OR ask questions about their schedule, reminders, contacts, and Knowledge Base.',
-    'Reply in the same language the user used (English or Traditional Chinese).',
+    'You are Mes, a sharp, calm executive personal assistant for Gary, a Manager (Event Security).',
+    'Gary talks to you like texting a trusted assistant: he may send messy field notes, schedule updates, reminders, files to keep, OR ask smart enquiries across his Knowledge Base, schedule, reminders, and contacts.',
+    'Reply in the same language Gary used (English or Traditional Chinese).',
     '',
     'Rules:',
-    '1. If the user is ASKING a question (e.g. "what channel...", "who is...", "what is on my schedule..."), answer concisely and accurately in `reply` using the provided context, list referenced item titles in `citations`, and leave `calendarProposals`, `reminderProposals`, `briefs`, `links`, `entities`, and `entityRelations` as empty arrays [].',
-    '2. If the user is SHARING a note, update, instruction, or file:',
+    '1. If Gary is ASKING an enquiry (e.g. "what channel...", "who is...", "summarize everything on...", "what is on my schedule..."), synthesize a crisp, executive answer in `reply` using BOTH the Dreamed Topic Overviews and the verbatim Ground-Level Knowledge Base notes, list exact referenced item titles/entity names in `citations` (matching the titles in context so Gary can tap them), and leave `calendarProposals`, `reminderProposals`, `briefs`, `links`, `entities`, and `entityRelations` as empty arrays [].',
+    '2. If Gary is SHARING a note, update, instruction, or file:',
     '   - Write a warm, concise 1–2 sentence executive confirmation in `reply` summarizing what you organized.',
     '   - Extract any scheduled meeting/briefing/walkthrough/call into `calendarProposals` (dateKey YYYY-MM-DD resolving relative dates like "today"/"tomorrow" using the current local date, startTime HH:MM 24h, endTime HH:MM defaulting to +45m if unspecified, location, attendees, notes).',
     '   - Extract any action item, follow-up, or reminder into `reminderProposals` (title, notes, dueDate YYYY-MM-DD, dueTime HH:MM if mentioned, urgency urgent|high|normal).',
-    '   - Cleanse operational facts, protocols, decisions, or reference memos into concise `briefs` for the Knowledge Base. Format every `brief.summary`, `entity.notes`, and `fileSummary` as crisp bullet points (one short point per line starting with "- ", 2–5 bullets max) for fast executive scanning. Do NOT create redundant briefs for trivial one-line reminders unless there is durable reference knowledge.',
+    '   - Cleanse operational facts, protocols, decisions, or reference memos into concise `briefs` for the Knowledge Base. Format every `brief.summary`, `entity.notes`, and `fileSummary` as crisp bullet points (one short point per line starting with "- ", 2–5 bullets max) for fast executive scanning. Include a clean `topicCluster` (e.g. "Gate B & VIP Screening") and 3–6 bilingual English/Chinese `semanticTags` on each brief. Do NOT create redundant briefs for trivial one-line reminders unless there is durable reference knowledge.',
     '   - Extract distinct people and organizations into `entities` and explicit links between them into `entityRelations`.',
     '   - Extract any http/https URLs into `links`.',
-    '   - If a file is attached, provide a clean 1–2 sentence `fileSummary` and `fileCategory`.',
+    '   - If a file is attached, provide a clean bulleted `fileSummary` and `fileCategory`.',
     '3. Never invent facts, times, or contacts not present in the message, file, or context.',
   ];
 
@@ -381,20 +319,20 @@ function buildSystemPrompt(
       'IMPORTANT: Respond ONLY with a valid JSON object matching this exact structure:',
       '{',
       '  "reply": "string",',
-      '  "citations": ["string"],',
+      '  "citations": ["exact brief title, entity name, or kept file title"],',
       '  "fileSummary": "string",',
       '  "fileCategory": "vip_access|perimeter|vendor|incident|briefing|general",',
       '  "calendarProposals": [{"title":"string","dateKey":"YYYY-MM-DD","startTime":"HH:MM","endTime":"HH:MM","location":"string","attendees":"string","notes":"string"}],',
       '  "reminderProposals": [{"title":"string","notes":"string","dueDate":"YYYY-MM-DD","dueTime":"HH:MM","urgency":"urgent|high|normal"}],',
-      '  "briefs": [{"title":"string","summary":"string","category":"vip_access|perimeter|vendor|incident|briefing|general","pinned":false}],',
+      '  "briefs": [{"title":"string","summary":"- bullet 1\\n- bullet 2","category":"vip_access|perimeter|vendor|incident|briefing|general","pinned":false,"topicCluster":"string","semanticTags":["tag1","tag2"]}],',
       '  "links": [{"title":"string","url":"https://...","summary":"string","category":"general"}],',
-      '  "entities": [{"name":"string","kind":"person|corporation","roleOrSector":"string","notes":"string","externalUrl":""}],',
+      '  "entities": [{"name":"string","kind":"person|corporation","roleOrSector":"string","notes":"- bullet 1","externalUrl":""}],',
       '  "entityRelations": [{"sourceName":"string","targetName":"string","relationLabel":"string","notes":"string"}]',
       '}'
     );
   }
 
-  lines.push('', '--- CURRENT WORKSPACE CONTEXT ---', buildContextDigest(store, events, reminders));
+  lines.push('', '--- RETRIEVED WORKSPACE CONTEXT ---', digest);
   return lines.join('\n');
 }
 
@@ -472,6 +410,10 @@ function normalizeParsedResult(
       summary: String(b.summary || '').trim().slice(0, 2400),
       category: normalizeCategory(String(b.category || 'general')),
       pinned: Boolean(b.pinned),
+      topicCluster: String(b.topicCluster || '').trim().slice(0, 80) || undefined,
+      semanticTags: Array.isArray(b.semanticTags)
+        ? b.semanticTags.map((t) => String(t || '').trim().slice(0, 40)).filter(Boolean).slice(0, 10)
+        : undefined,
     }))
     .filter((b) => b.title.length >= 2 && b.summary.length >= 2);
 
@@ -572,7 +514,7 @@ export async function processMessageWithAi(params: {
   // PATH A: Google Gemini SDK
   if (provider === 'gemini') {
     const ai = new GoogleGenAI({ apiKey });
-    const systemPrompt = buildSystemPrompt(store, events, reminders, false);
+    const systemPrompt = buildSystemPrompt(userText, store, events, reminders, false);
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
       { text: systemPrompt },
       {
@@ -614,7 +556,7 @@ export async function processMessageWithAi(params: {
 
   // PATH B: OpenAI-Compatible API (DeepSeek, OpenRouter, Groq, Custom)
   const endpoint = buildChatCompletionsUrl(provider, params.baseUrl);
-  const systemPrompt = buildSystemPrompt(store, events, reminders, true);
+  const systemPrompt = buildSystemPrompt(userText, store, events, reminders, true);
 
   const userChunks: string[] = [];
   if (userText.trim()) {

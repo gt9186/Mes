@@ -39,6 +39,7 @@ interface DeskViewProps {
   onDismissCalendar: (messageId: string, proposalId: string) => Promise<void>;
   onConfirmReminder: (messageId: string, proposal: ProposedReminder) => Promise<void>;
   onDismissReminder: (messageId: string, proposalId: string) => Promise<void>;
+  onOpenCitation: (citationTitle: string) => void;
   onNavigate: (view: 'knowledge' | 'schedule' | 'settings') => void;
 }
 
@@ -310,6 +311,7 @@ export function DeskView({
   onDismissCalendar,
   onConfirmReminder,
   onDismissReminder,
+  onOpenCitation,
   onNavigate,
 }: DeskViewProps) {
   const [input, setInput] = useState('');
@@ -657,9 +659,19 @@ export function DeskView({
                       )}
 
                       {msg.citations && msg.citations.length > 0 && (
-                        <p className="text-xs text-slate-500 pt-1.5 border-t border-slate-100">
-                          Sources: {msg.citations.join(' · ')}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+                          <span className="text-xs text-slate-400 font-medium">Sources:</span>
+                          {msg.citations.map((cite) => (
+                            <button
+                              key={cite}
+                              type="button"
+                              onClick={() => onOpenCitation(cite)}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 text-xs font-medium cursor-pointer transition-colors"
+                            >
+                              <span>{cite}</span>
+                            </button>
+                          ))}
+                        </div>
                       )}
                     </div>
 

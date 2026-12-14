@@ -44,8 +44,8 @@ export function useGlobalSearch(params: {
         recordId: b.id,
         kind: 'brief',
         title: b.title,
-        body: `${b.summary} ${b.category} ${b.sourceLabel}`,
-        subtitle: `Brief · ${b.sourceLabel || b.category}`,
+        body: `${b.summary} ${b.category} ${b.topicCluster || ''} ${(b.semanticTags || []).join(' ')} ${b.sourceLabel}`,
+        subtitle: `Brief · ${b.topicCluster || b.sourceLabel || b.category}`,
       });
     }
 
@@ -63,7 +63,7 @@ export function useGlobalSearch(params: {
         recordId: e.id,
         kind: 'entity',
         title: e.name,
-        body: `${e.roleOrSector} ${e.notes} ${relSummary}`,
+        body: `${(e.aliases || []).join(' ')} ${(e.semanticTags || []).join(' ')} ${e.roleOrSector} ${e.notes} ${relSummary}`,
         subtitle: `${e.kind === 'person' ? 'Person' : 'Organization'}${e.roleOrSector ? ` · ${e.roleOrSector}` : ''}`,
       });
     }
@@ -74,7 +74,7 @@ export function useGlobalSearch(params: {
         recordId: f.id,
         kind: 'file',
         title: f.title,
-        body: `${f.summary} ${f.fileName} ${f.contentExcerpt} ${f.url}`,
+        body: `${f.summary} ${f.fileName} ${f.topicCluster || ''} ${(f.semanticTags || []).join(' ')} ${f.contentExcerpt} ${f.url}`,
         subtitle: f.kind === 'link' ? 'Saved Link' : `Kept File · ${f.fileName}`,
       });
     }
