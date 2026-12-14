@@ -331,10 +331,10 @@ export function DeskView({
   const greeting =
     hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
-  // Keep message record short: latest 3 messages + any unconfirmed proposal cards
+  // Keep message record short & newest-first: latest 3 messages + any unconfirmed proposal cards
   const { visibleMessages, hiddenCount } = useMemo(() => {
     if (showAllRecent || messages.length <= 3) {
-      return { visibleMessages: messages, hiddenCount: 0 };
+      return { visibleMessages: [...messages].reverse(), hiddenCount: 0 };
     }
     const recentIds = new Set(messages.slice(-3).map((m) => m.id));
     const kept = messages.filter((m) => {
@@ -344,7 +344,7 @@ export function DeskView({
       return Boolean(hasPendingCal || hasPendingRem);
     });
     return {
-      visibleMessages: kept,
+      visibleMessages: [...kept].reverse(),
       hiddenCount: Math.max(0, messages.length - kept.length),
     };
   }, [messages, showAllRecent]);
@@ -603,6 +603,13 @@ export function DeskView({
             </div>
 
             <div className="space-y-3">
+              {sending && (
+                <div className="rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-xs text-slate-500 inline-flex items-center gap-2 shadow-xs">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                  <span>Mes is organizing your note...</span>
+                </div>
+              )}
+
               {visibleMessages.map((msg) => {
                 if (msg.role === 'user') {
                   return (
@@ -639,7 +646,7 @@ export function DeskView({
                             <button
                               key={title}
                               type="button"
-                              onClick={() => onNavigate('knowledge')}
+                              onClick={() => onOpenCitation(title)}
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 hover:border-emerald-300 hover:text-emerald-800 text-xs font-medium cursor-pointer"
                             >
                               KB: {title}
@@ -649,7 +656,7 @@ export function DeskView({
                             <button
                               key={name}
                               type="button"
-                              onClick={() => onNavigate('knowledge')}
+                              onClick={() => onOpenCitation(name)}
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 hover:bg-indigo-100 text-xs font-medium cursor-pointer"
                             >
                               Indexed: {name}
@@ -699,13 +706,6 @@ export function DeskView({
                   </div>
                 );
               })}
-
-              {sending && (
-                <div className="rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-xs text-slate-500 inline-flex items-center gap-2 shadow-xs">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
-                  <span>Mes is organizing your note...</span>
-                </div>
-              )}
             </div>
           </div>
         )}
