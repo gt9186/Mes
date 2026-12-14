@@ -6,7 +6,6 @@ import {
   RefreshCw,
   Search,
   Settings,
-  Shield,
   X,
 } from 'lucide-react';
 import { CalendarRemindersView } from './components/CalendarRemindersView';
@@ -84,9 +83,11 @@ function MesWorkspace() {
             onClick={() => setActiveView('desk')}
             className="flex items-center gap-3 shrink-0 cursor-pointer group"
           >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-blue-600 text-white flex items-center justify-center shadow-sm ring-1 ring-white/15 group-hover:brightness-110 transition">
-              <Shield className="w-4.5 h-4.5" />
-            </div>
+            <img
+              src="./mes-icon.png"
+              alt="Mes"
+              className="w-9 h-9 rounded-xl object-cover shadow-sm ring-1 ring-white/15 group-hover:brightness-110 transition shrink-0"
+            />
             <div className="text-left">
               <span className="text-sm font-bold tracking-tight text-white block leading-none">
                 Mes

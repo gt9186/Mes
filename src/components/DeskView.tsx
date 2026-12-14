@@ -464,9 +464,11 @@ export function DeskView({
       >
         <div className="mes-card-header px-5 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center text-xs font-bold shrink-0">
-              M
-            </div>
+            <img
+              src="./mes-icon.png"
+              alt="Mes"
+              className="w-9 h-9 rounded-xl object-cover shadow-xs shrink-0"
+            />
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900 truncate">
                 Message Mes
