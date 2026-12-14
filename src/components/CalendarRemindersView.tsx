@@ -192,7 +192,7 @@ export function CalendarRemindersView({
 
           {activeReminders.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-500">
-              No active reminders. Text Mes in Desk to create one.
+              No active reminders. Text Mes in Message to create one.
             </div>
           ) : (
             <div className="divide-y divide-slate-200/80">

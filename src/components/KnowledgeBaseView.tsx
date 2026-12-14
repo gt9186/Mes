@@ -46,6 +46,52 @@ const CATEGORY_STYLE: Record<KnowledgeCategory, { label: string; cls: string }> 
   general: { label: 'General', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
 };
 
+function toBulletPoints(raw: string): string[] {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return [];
+
+  // Split by newlines first
+  const lines = trimmed
+    .split(/\r?\n+/)
+    .map((line) => line.replace(/^\s*(?:[-•*–—]+|\d+[.)])\s*/, '').trim())
+    .filter(Boolean);
+
+  if (lines.length > 1) {
+    return lines;
+  }
+
+  // Convert multi-sentence single paragraph into clean scannable bullets
+  const sentences = lines[0]
+    .split(/(?<=[.!?。！？])\s+(?=[A-Z0-9\u4e00-\u9fff])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  return sentences.length > 0 ? sentences : [lines[0]];
+}
+
+function BulletNotes({ text, accent = 'slate' }: { text: string; accent?: 'slate' | 'emerald' | 'indigo' }) {
+  const points = toBulletPoints(text);
+  if (points.length === 0) return null;
+
+  const dotCls =
+    accent === 'emerald'
+      ? 'bg-emerald-500'
+      : accent === 'indigo'
+        ? 'bg-indigo-500'
+        : 'bg-slate-400';
+
+  return (
+    <ul className="space-y-1.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+      {points.map((point, idx) => (
+        <li key={idx} className="flex items-start gap-2">
+          <span className={`w-1.5 h-1.5 rounded-full ${dotCls} shrink-0 mt-2`} aria-hidden="true" />
+          <span className="min-w-0">{point}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 interface PreviewState {
   title: string;
   fileName: string;
@@ -257,7 +303,7 @@ export function KnowledgeBaseView({
                       <button
                         type="button"
                         onClick={() => void onToggleBriefPin(brief.id)}
-                        title={brief.pinned ? 'Unpin from Desk' : 'Pin to Desk'}
+                        title={brief.pinned ? 'Unpin brief' : 'Pin brief to top'}
                         className={`p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer ${
                           brief.pinned ? 'text-emerald-600' : 'text-slate-400 hover:text-slate-700'
                         }`}
@@ -275,9 +321,7 @@ export function KnowledgeBaseView({
                     </div>
                   </div>
                   <h3 className="text-sm font-semibold text-slate-900">{brief.title}</h3>
-                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-                    {brief.summary}
-                  </p>
+                  <BulletNotes text={brief.summary} accent="emerald" />
                 </div>
                 <p className="text-[11px] text-slate-400 pt-2.5 border-t border-slate-100 font-mono">
                   {brief.sourceLabel} · {brief.createdAt.slice(0, 10)}
@@ -329,11 +373,7 @@ export function KnowledgeBaseView({
                     </span>
                   </div>
 
-                  {entity.notes && (
-                    <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">
-                      {entity.notes}
-                    </p>
-                  )}
+                  {entity.notes && <BulletNotes text={entity.notes} accent="indigo" />}
 
                   {rels.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
@@ -423,9 +463,9 @@ export function KnowledgeBaseView({
                     )}
 
                     {item.summary && (
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        {item.summary}
-                      </p>
+                      <div className="pt-0.5">
+                        <BulletNotes text={item.summary} accent="slate" />
+                      </div>
                     )}
                   </div>
 
@@ -466,7 +506,7 @@ export function KnowledgeBaseView({
         <div className="mes-card rounded-2xl p-10 text-center space-y-2">
           <p className="text-sm font-medium text-slate-900">No matching knowledge items.</p>
           <p className="text-xs text-slate-500">
-            Text notes or attach files in Desk &amp; Mes — they will be cleaned and indexed here automatically.
+            Text notes or attach files in Message — they will be cleaned and indexed here automatically.
           </p>
         </div>
       )}

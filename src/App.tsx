@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   BookOpen,
   CalendarClock,
-  LayoutDashboard,
+  MessageSquare,
   RefreshCw,
   Search,
   Settings,
@@ -18,6 +18,8 @@ import { SettingsView } from './components/SettingsView';
 import { useGlobalSearch, type SearchDocument } from './hooks/useGlobalSearch';
 import { useMesAssistant } from './hooks/useMesAssistant';
 import { AI_PROVIDER_PRESETS } from './services/geminiAssistant';
+
+import { todayDateKey } from './types/mes';
 
 type NavView = 'desk' | 'knowledge' | 'schedule' | 'settings';
 
@@ -58,14 +60,18 @@ function MesWorkspace() {
     id: Exclude<NavView, 'settings'>;
     label: string;
     shortLabel: string;
-    icon: typeof LayoutDashboard;
+    icon: typeof MessageSquare;
   }[] = [
-    { id: 'desk', label: 'Desk & Mes', shortLabel: 'Desk', icon: LayoutDashboard },
+    { id: 'desk', label: 'Message', shortLabel: 'Message', icon: MessageSquare },
     { id: 'knowledge', label: 'Knowledge Base', shortLabel: 'Knowledge', icon: BookOpen },
     { id: 'schedule', label: 'Calendar & Reminders', shortLabel: 'Schedule', icon: CalendarClock },
   ];
 
+  const today = todayDateKey(0);
+  const todaysEventCount = mes.events.filter((e) => e.dateKey === today).length;
   const openReminderCount = mes.reminders.filter((r) => r.status !== 'completed').length;
+  const knowledgeCount =
+    mes.store.briefs.length + mes.store.entities.length + mes.store.keptFiles.length;
 
   return (
     <div className="min-h-dvh bg-[#e9eef5] flex flex-col">
@@ -202,24 +208,18 @@ function MesWorkspace() {
         {activeView === 'desk' && (
           <DeskView
             messages={mes.store.messages}
-            events={mes.events}
-            reminders={mes.reminders}
-            briefs={mes.store.briefs}
-            entities={mes.store.entities}
-            keptFilesCount={mes.store.keptFiles.length}
+            todaysEventCount={todaysEventCount}
+            openReminderCount={openReminderCount}
+            knowledgeCount={knowledgeCount}
             isConnected={mes.isConnected}
             hasAiKey={Boolean(mes.aiApiKey.trim())}
             aiProviderLabel={AI_PROVIDER_PRESETS[mes.aiProvider].label.split(' (')[0]}
-            syncing={mes.syncing}
             sending={mes.sending}
             onSendMessage={mes.sendMessage}
             onConfirmCalendar={mes.confirmCalendarProposal}
             onDismissCalendar={mes.dismissCalendarProposal}
             onConfirmReminder={mes.confirmReminderProposal}
             onDismissReminder={mes.dismissReminderProposal}
-            onToggleReminder={mes.toggleReminder}
-            onRescheduleReminder={mes.rescheduleReminder}
-            onRefreshSync={mes.refreshSync}
             onNavigate={(view) => setActiveView(view)}
           />
         )}

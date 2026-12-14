@@ -368,7 +368,7 @@ function buildSystemPrompt(
     '   - Write a warm, concise 1–2 sentence executive confirmation in `reply` summarizing what you organized.',
     '   - Extract any scheduled meeting/briefing/walkthrough/call into `calendarProposals` (dateKey YYYY-MM-DD resolving relative dates like "today"/"tomorrow" using the current local date, startTime HH:MM 24h, endTime HH:MM defaulting to +45m if unspecified, location, attendees, notes).',
     '   - Extract any action item, follow-up, or reminder into `reminderProposals` (title, notes, dueDate YYYY-MM-DD, dueTime HH:MM if mentioned, urgency urgent|high|normal).',
-    '   - Cleanse operational facts, protocols, decisions, or reference memos into concise `briefs` for the Knowledge Base (do NOT create redundant briefs for trivial one-line reminders unless there is durable reference knowledge).',
+    '   - Cleanse operational facts, protocols, decisions, or reference memos into concise `briefs` for the Knowledge Base. Format every `brief.summary`, `entity.notes`, and `fileSummary` as crisp bullet points (one short point per line starting with "- ", 2–5 bullets max) for fast executive scanning. Do NOT create redundant briefs for trivial one-line reminders unless there is durable reference knowledge.',
     '   - Extract distinct people and organizations into `entities` and explicit links between them into `entityRelations`.',
     '   - Extract any http/https URLs into `links`.',
     '   - If a file is attached, provide a clean 1–2 sentence `fileSummary` and `fileCategory`.',
