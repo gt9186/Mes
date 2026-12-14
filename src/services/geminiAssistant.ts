@@ -694,17 +694,32 @@ export async function processMessageInDemoMode(params: {
 
   if (text.endsWith('?') || /^(who|what|when|where)\b/i.test(text)) {
     const tokens = lower.split(/\W+/).filter((t) => t.length > 2);
-    const matchingBrief = store.briefs.find((b) =>
-      tokens.some((t) => `${b.title} ${b.summary}`.toLowerCase().includes(t))
-    );
-    const matchingEntity = store.entities.find((e) =>
-      tokens.some((t) => `${e.name} ${e.roleOrSector} ${e.notes}`.toLowerCase().includes(t))
-    );
+    const score = (haystack: string) =>
+      tokens.reduce((acc, t) => acc + (haystack.toLowerCase().includes(t) ? 1 : 0), 0);
 
-    if (matchingEntity) {
+    const bestBrief = store.briefs
+      .map((b) => ({
+        item: b,
+        score: score(`${b.title} ${b.summary} ${(b.semanticTags || []).join(' ')}`),
+      }))
+      .sort((a, b) => b.score - a.score)[0];
+
+    const bestEntity = store.entities
+      .map((e) => ({
+        item: e,
+        score: score(
+          `${e.name} ${(e.aliases || []).join(' ')} ${e.roleOrSector} ${e.notes} ${(e.semanticTags || []).join(' ')}`
+        ),
+      }))
+      .sort((a, b) => b.score - a.score)[0];
+
+    const briefScore = bestBrief?.score || 0;
+    const entityScore = bestEntity?.score || 0;
+
+    if (briefScore > 0 && briefScore >= entityScore) {
       return {
-        reply: `${matchingEntity.name} (${matchingEntity.roleOrSector || matchingEntity.kind}): ${matchingEntity.notes}`,
-        citations: [matchingEntity.name],
+        reply: `${bestBrief.item.title}:\n${bestBrief.item.summary}`,
+        citations: [bestBrief.item.title],
         calendarProposals: [],
         reminderProposals: [],
         briefs: [],
@@ -716,10 +731,10 @@ export async function processMessageInDemoMode(params: {
         fileExcerpt,
       };
     }
-    if (matchingBrief) {
+    if (entityScore > 0) {
       return {
-        reply: `${matchingBrief.title}: ${matchingBrief.summary}`,
-        citations: [matchingBrief.title],
+        reply: `${bestEntity.item.name} (${bestEntity.item.roleOrSector || bestEntity.item.kind}):\n${bestEntity.item.notes}`,
+        citations: [bestEntity.item.name],
         calendarProposals: [],
         reminderProposals: [],
         briefs: [],

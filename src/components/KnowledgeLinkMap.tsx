@@ -31,6 +31,10 @@ interface Edge {
   style: 'relation' | 'topic';
 }
 
+function ellipsize(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
 export function KnowledgeLinkMap({
   briefs,
   keptFiles,
@@ -69,7 +73,7 @@ export function KnowledgeLinkMap({
       label: e.name,
       sublabel: e.roleOrSector || (e.kind === 'corporation' ? 'Organization' : 'Person'),
       kind: e.kind,
-      x: 690,
+      x: 660,
       y: 56 + idx * 72,
     }));
 
@@ -164,8 +168,8 @@ export function KnowledgeLinkMap({
 
       <div className="w-full overflow-x-auto bg-[#f8fafd] p-4">
         <svg
-          viewBox={`0 0 920 ${svgHeight}`}
-          className="w-full min-w-[700px] h-auto"
+          viewBox={`0 0 1040 ${svgHeight}`}
+          className="w-full min-w-[740px] h-auto"
           role="img"
           aria-label="Knowledge Base entity and topic link map"
         >
@@ -206,13 +210,13 @@ export function KnowledgeLinkMap({
                 />
                 {edge.label && (
                   <text
-                    x={cx + 6}
+                    x={cx + 8}
                     y={cy + 4}
                     fontSize="12"
                     fill="#4338ca"
                     fontWeight="600"
                   >
-                    {edge.label.slice(0, 18)}
+                    {ellipsize(edge.label, 20)}
                   </text>
                 )}
               </g>
@@ -246,7 +250,7 @@ export function KnowledgeLinkMap({
                   fontWeight="600"
                   fill="#0f172a"
                 >
-                  {node.label.slice(0, 28)}
+                  {ellipsize(node.label, 28)}
                 </text>
                 <text
                   x={node.x - 110}
@@ -254,7 +258,7 @@ export function KnowledgeLinkMap({
                   fontSize="12"
                   fill="#64748b"
                 >
-                  {node.sublabel}
+                  {ellipsize(node.sublabel, 30)}
                 </text>
               </g>
             );
@@ -287,7 +291,7 @@ export function KnowledgeLinkMap({
                   fontWeight="600"
                   fill="#0f172a"
                 >
-                  {node.label.slice(0, 26)}
+                  {ellipsize(node.label, 26)}
                 </text>
                 <text
                   x={node.x - 110}
@@ -295,7 +299,7 @@ export function KnowledgeLinkMap({
                   fontSize="12"
                   fill="#64748b"
                 >
-                  {node.sublabel.slice(0, 30)}
+                  {ellipsize(node.sublabel, 30)}
                 </text>
               </g>
             );
