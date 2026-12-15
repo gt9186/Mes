@@ -58,6 +58,29 @@ const LS_AI_API_KEY = 'mes.aiApiKey.v2';
 const LS_AI_MODEL = 'mes.aiModel.v2';
 const LS_AI_BASE_URL = 'mes.aiBaseUrl.v2';
 const LS_CACHED_WORKSPACE = 'mes.cachedWorkspace.v1';
+const LS_PENDING_DRIVE_SYNC = 'mes.pendingDriveSync.v1';
+
+function setPendingDriveSyncFlag(pending: boolean): void {
+  try {
+    if (pending) localStorage.setItem(LS_PENDING_DRIVE_SYNC, '1');
+    else localStorage.removeItem(LS_PENDING_DRIVE_SYNC);
+  } catch {
+    // ignore
+  }
+}
+
+function hasPendingDriveSyncFlag(): boolean {
+  try {
+    return localStorage.getItem(LS_PENDING_DRIVE_SYNC) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function isAuthExpiredError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return msg.includes('HTTP 401') || msg.includes('401');
+}
 
 interface CachedWorkspaceSnapshot {
   store: KnowledgeBaseStore;
@@ -281,12 +304,61 @@ export function useMesAssistant() {
   );
 
   const driveHandlesRef = useRef<DriveVaultHandles | null>(null);
+  const tokenExpiresAtRef = useRef<number>(0);
   const lastSyncMsRef = useRef<number>(0);
   const autoConnectTriedRef = useRef<boolean>(false);
   // In-memory local blobs for preview/download in demo mode before Drive is connected
   const demoBlobsRef = useRef<Map<string, Blob>>(new Map());
 
   const isConnected = Boolean(accessToken);
+
+  const markSessionExpired = useCallback((message?: string) => {
+    clearCachedGoogleSession();
+    tokenExpiresAtRef.current = 0;
+    setAccessToken(null);
+    setUserProfile(null);
+    setSyncError(
+      message ||
+        'Your Google session expired (Google browser tokens last 1 hour). Tap Connect Google Account to sync.'
+    );
+  }, []);
+
+  /**
+   * Returns a valid access token. If the current token is expired or within 90s of expiry,
+   * attempts a fresh OAuth token right away (works seamlessly inside click handlers like Send).
+   */
+  const ensureFreshAccessToken = useCallback(async (): Promise<string | null> => {
+    if (accessToken && Date.now() < tokenExpiresAtRef.current - 90_000) {
+      return accessToken;
+    }
+    const trimmedId = googleClientId.trim();
+    if (!trimmedId) return null;
+
+    // Check if another tab already refreshed the localStorage token
+    const cached = readCachedGoogleSession(trimmedId);
+    if (cached) {
+      tokenExpiresAtRef.current = cached.expiresAt;
+      setAccessToken(cached.accessToken);
+      setUserProfile(cached.profile);
+      return cached.accessToken;
+    }
+
+    // If we previously had an active session (now expired), try refreshing cleanly
+    if (accessToken || tokenExpiresAtRef.current > 0) {
+      try {
+        const session = await requestGoogleAccessToken(trimmedId, '');
+        tokenExpiresAtRef.current = session.expiresAt;
+        setAccessToken(session.accessToken);
+        setUserProfile(session.profile);
+        return session.accessToken;
+      } catch {
+        markSessionExpired();
+        return null;
+      }
+    }
+
+    return null;
+  }, [accessToken, googleClientId, markSessionExpired]);
 
   // Keep local snapshot fresh whenever connected data changes
   useEffect(() => {
@@ -296,14 +368,41 @@ export function useMesAssistant() {
   }, [isConnected, store, events, reminders]);
 
   const persistKbToDrive = useCallback(
-    async (nextStore: KnowledgeBaseStore, tokenOverride?: string) => {
+    async (nextStore: KnowledgeBaseStore, tokenOverride?: string): Promise<boolean> => {
+      // Always preserve locally first so zero data is ever lost on 401
+      writeCachedWorkspace(nextStore, events, reminders);
+
       const token = tokenOverride || accessToken;
-      const handles = driveHandlesRef.current;
-      if (!token || !handles) return;
-      const updatedHandles = await saveKnowledgeBaseToDrive(token, handles, nextStore);
-      driveHandlesRef.current = updatedHandles;
+      if (!token) {
+        if (googleClientId.trim()) {
+          setPendingDriveSyncFlag(true);
+        }
+        return false;
+      }
+
+      try {
+        let handles = driveHandlesRef.current;
+        if (!handles) {
+          const init = await initializeDriveVault(token);
+          handles = init.handles;
+          driveHandlesRef.current = handles;
+        }
+        const updatedHandles = await saveKnowledgeBaseToDrive(token, handles, nextStore);
+        driveHandlesRef.current = updatedHandles;
+        setPendingDriveSyncFlag(false);
+        return true;
+      } catch (err) {
+        if (isAuthExpiredError(err)) {
+          setPendingDriveSyncFlag(true);
+          markSessionExpired(
+            'Your Google session expired after 1 hour. Your latest note is safely kept on this device — tap Connect Google Account to sync it to Google Drive.'
+          );
+          return false;
+        }
+        throw err;
+      }
     },
-    [accessToken]
+    [accessToken, events, googleClientId, markSessionExpired, reminders]
   );
 
   const syncAllWithGoogle = useCallback(
@@ -321,18 +420,32 @@ export function useMesAssistant() {
         setEvents(calEvents);
         setReminders(taskReminders);
 
-        const loadedKb = normalizeKnowledgeBase(driveData.store);
-        setStore(loadedKb);
-        writeCachedWorkspace(loadedKb, calEvents, taskReminders);
+        const driveKb = normalizeKnowledgeBase(driveData.store);
+        let finalKb = driveKb;
 
-        // If this is a brand new Drive vault, persist the initial file
-        if (!driveData.handles.kbFileId) {
+        // Zero-data-loss recovery: if a previous write failed on 401, push newer local snapshot to Drive
+        if (hasPendingDriveSyncFlag()) {
+          const localSnap = readCachedWorkspace();
+          if (localSnap && localSnap.store.updatedAt >= driveKb.updatedAt) {
+            finalKb = localSnap.store;
+            driveHandlesRef.current = await saveKnowledgeBaseToDrive(
+              token,
+              driveData.handles,
+              finalKb
+            );
+          }
+          setPendingDriveSyncFlag(false);
+        } else if (!driveData.handles.kbFileId) {
+          // Brand new Drive vault: persist initial file
           driveHandlesRef.current = await saveKnowledgeBaseToDrive(
             token,
             driveData.handles,
-            loadedKb
+            finalKb
           );
         }
+
+        setStore(finalKb);
+        writeCachedWorkspace(finalKb, calEvents, taskReminders);
 
         // Sync AI settings bidirectionally with private Drive settings
         if (driveData.settings?.aiApiKey) {
@@ -404,11 +517,8 @@ export function useMesAssistant() {
         setLastSyncedAt(new Date().toISOString());
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Google sync failed.';
-        if (msg.includes('HTTP 401')) {
-          clearCachedGoogleSession();
-          setAccessToken(null);
-          setUserProfile(null);
-          setSyncError('Your Google session expired. Click Connect Google to sign in again.');
+        if (isAuthExpiredError(err)) {
+          markSessionExpired('Your Google session expired. Tap Connect Google Account to sign in again.');
         } else {
           setSyncError(msg);
         }
@@ -416,7 +526,7 @@ export function useMesAssistant() {
         setSyncing(false);
       }
     },
-    []
+    [markSessionExpired]
   );
 
   // Preload Google Identity Services script early so user clicks fire requestAccessToken synchronously
@@ -431,6 +541,7 @@ export function useMesAssistant() {
 
     const cached = readCachedGoogleSession(trimmedId);
     if (cached) {
+      tokenExpiresAtRef.current = cached.expiresAt;
       setAccessToken(cached.accessToken);
       setUserProfile(cached.profile);
       void syncAllWithGoogle(cached.accessToken);
@@ -447,6 +558,7 @@ export function useMesAssistant() {
     requestGoogleAccessToken(trimmedId, '')
       .then((session) => {
         if (cancelled) return;
+        tokenExpiresAtRef.current = session.expiresAt;
         setAccessToken(session.accessToken);
         setUserProfile(session.profile);
         return syncAllWithGoogle(session.accessToken);
@@ -464,21 +576,36 @@ export function useMesAssistant() {
     };
   }, [googleClientId, syncAllWithGoogle]);
 
-  // Auto-refresh from Google Calendar, Tasks, and Drive when returning to the tab/app on phone or desktop
+  // Auto-refresh & expiry guard when returning to an open tab (e.g., overnight) or every 60s
   useEffect(() => {
     if (!accessToken) return;
-    function handleResume() {
-      if (document.visibilityState === 'visible' && Date.now() - lastSyncMsRef.current > 15_000) {
+
+    function checkExpiryOrRefresh() {
+      if (document.visibilityState !== 'visible') return;
+      if (tokenExpiresAtRef.current > 0 && Date.now() >= tokenExpiresAtRef.current - 60_000) {
+        // Token expired while tab was idle — honestly switch UI to Reconnect state
+        markSessionExpired();
+        return;
+      }
+      if (Date.now() - lastSyncMsRef.current > 15_000) {
         void syncAllWithGoogle(accessToken!);
       }
     }
-    document.addEventListener('visibilitychange', handleResume);
-    window.addEventListener('focus', handleResume);
+
+    const timer = window.setInterval(() => {
+      if (tokenExpiresAtRef.current > 0 && Date.now() >= tokenExpiresAtRef.current - 60_000) {
+        markSessionExpired();
+      }
+    }, 60_000);
+
+    document.addEventListener('visibilitychange', checkExpiryOrRefresh);
+    window.addEventListener('focus', checkExpiryOrRefresh);
     return () => {
-      document.removeEventListener('visibilitychange', handleResume);
-      window.removeEventListener('focus', handleResume);
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', checkExpiryOrRefresh);
+      window.removeEventListener('focus', checkExpiryOrRefresh);
     };
-  }, [accessToken, syncAllWithGoogle]);
+  }, [accessToken, markSessionExpired, syncAllWithGoogle]);
 
   const connectGoogle = useCallback(async () => {
     if (!googleClientId.trim()) {
@@ -489,6 +616,7 @@ export function useMesAssistant() {
     setSyncError(null);
     try {
       const session = await requestGoogleAccessToken(googleClientId.trim(), '');
+      tokenExpiresAtRef.current = session.expiresAt;
       setAccessToken(session.accessToken);
       setUserProfile(session.profile);
       await syncAllWithGoogle(session.accessToken);
@@ -503,6 +631,8 @@ export function useMesAssistant() {
   const disconnectGoogle = useCallback(() => {
     revokeGoogleSession(accessToken);
     clearCachedWorkspace();
+    setPendingDriveSyncFlag(false);
+    tokenExpiresAtRef.current = 0;
     setAccessToken(null);
     setUserProfile(null);
     driveHandlesRef.current = null;
@@ -592,22 +722,31 @@ export function useMesAssistant() {
       setSyncError(null);
       const now = new Date().toISOString();
 
+      // Pre-flight token refresh inside the user's Send click gesture before async AI calls
+      const activeToken = await ensureFreshAccessToken();
+
       let uploadedDriveId = '';
       if (file) {
-        if (accessToken && driveHandlesRef.current) {
+        if (activeToken && driveHandlesRef.current) {
           try {
             const uploaded = await uploadFileToDriveVault(
-              accessToken,
+              activeToken,
               driveHandlesRef.current,
               file
             );
             uploadedDriveId = uploaded.driveFileId;
           } catch (err) {
-            setSyncError(
-              err instanceof Error
-                ? err.message
-                : 'Could not upload file to private Google Drive vault.'
-            );
+            if (isAuthExpiredError(err)) {
+              markSessionExpired(
+                'Your Google session expired. Tap Connect Google Account, then resend the file.'
+              );
+            } else {
+              setSyncError(
+                err instanceof Error
+                  ? err.message
+                  : 'Could not upload file to private Google Drive vault.'
+              );
+            }
             setSending(false);
             return;
           }
@@ -800,7 +939,7 @@ export function useMesAssistant() {
         };
 
         setStore(nextStore);
-        await persistKbToDrive(nextStore);
+        await persistKbToDrive(nextStore, activeToken || undefined);
       } catch (err) {
         const errMsg =
           err instanceof Error ? err.message : 'Mes could not process that message.';
@@ -819,16 +958,28 @@ export function useMesAssistant() {
         setSending(false);
       }
     },
-    [accessToken, aiApiKey, aiBaseUrl, aiModel, aiProvider, events, persistKbToDrive, reminders, store]
+    [
+      aiApiKey,
+      aiBaseUrl,
+      aiModel,
+      aiProvider,
+      ensureFreshAccessToken,
+      events,
+      markSessionExpired,
+      persistKbToDrive,
+      reminders,
+      store,
+    ]
   );
 
   const confirmCalendarProposal = useCallback(
     async (messageId: string, proposal: ProposedCalendarEvent) => {
       setSyncError(null);
       try {
+        const activeToken = await ensureFreshAccessToken();
         let createdEvent: CalendarEvent;
-        if (accessToken) {
-          createdEvent = await createGoogleCalendarEvent(accessToken, proposal);
+        if (activeToken) {
+          createdEvent = await createGoogleCalendarEvent(activeToken, proposal);
         } else {
           createdEvent = {
             id: makeId('demo_ev'),
@@ -875,14 +1026,18 @@ export function useMesAssistant() {
           ),
         };
         setStore(nextStore);
-        await persistKbToDrive(nextStore);
+        await persistKbToDrive(nextStore, activeToken || undefined);
       } catch (err) {
-        setSyncError(
-          err instanceof Error ? err.message : 'Failed to add event to Google Calendar.'
-        );
+        if (isAuthExpiredError(err)) {
+          markSessionExpired('Your Google session expired. Tap Connect Google Account, then add the event again.');
+        } else {
+          setSyncError(
+            err instanceof Error ? err.message : 'Failed to add event to Google Calendar.'
+          );
+        }
       }
     },
-    [accessToken, persistKbToDrive, store]
+    [ensureFreshAccessToken, markSessionExpired, persistKbToDrive, store]
   );
 
   const dismissCalendarProposal = useCallback(
@@ -911,9 +1066,10 @@ export function useMesAssistant() {
     async (messageId: string, proposal: ProposedReminder) => {
       setSyncError(null);
       try {
+        const activeToken = await ensureFreshAccessToken();
         let createdReminder: ReminderItem;
-        if (accessToken) {
-          createdReminder = await createGoogleReminder(accessToken, proposal);
+        if (activeToken) {
+          createdReminder = await createGoogleReminder(activeToken, proposal);
         } else {
           createdReminder = {
             id: makeId('demo_rem'),
@@ -948,14 +1104,18 @@ export function useMesAssistant() {
           ),
         };
         setStore(nextStore);
-        await persistKbToDrive(nextStore);
+        await persistKbToDrive(nextStore, activeToken || undefined);
       } catch (err) {
-        setSyncError(
-          err instanceof Error ? err.message : 'Failed to create reminder in Google Tasks.'
-        );
+        if (isAuthExpiredError(err)) {
+          markSessionExpired('Your Google session expired. Tap Connect Google Account, then save the reminder again.');
+        } else {
+          setSyncError(
+            err instanceof Error ? err.message : 'Failed to create reminder in Google Tasks.'
+          );
+        }
       }
     },
-    [accessToken, persistKbToDrive, store]
+    [ensureFreshAccessToken, markSessionExpired, persistKbToDrive, store]
   );
 
   const dismissReminderProposal = useCallback(
@@ -991,17 +1151,26 @@ export function useMesAssistant() {
 
       setReminders((prev) => prev.map((r) => (r.id === item.id ? updated : r)));
 
-      if (accessToken && item.source === 'google_tasks') {
+      if (item.source === 'google_tasks') {
+        const activeToken = await ensureFreshAccessToken();
+        if (!activeToken) {
+          setReminders((prev) => prev.map((r) => (r.id === item.id ? item : r)));
+          return;
+        }
         try {
-          const synced = await updateGoogleReminder(accessToken, updated);
+          const synced = await updateGoogleReminder(activeToken, updated);
           setReminders((prev) => prev.map((r) => (r.id === item.id ? synced : r)));
         } catch (err) {
-          setSyncError(err instanceof Error ? err.message : 'Could not sync reminder.');
+          if (isAuthExpiredError(err)) {
+            markSessionExpired();
+          } else {
+            setSyncError(err instanceof Error ? err.message : 'Could not sync reminder.');
+          }
           setReminders((prev) => prev.map((r) => (r.id === item.id ? item : r)));
         }
       }
     },
-    [accessToken]
+    [ensureFreshAccessToken, markSessionExpired]
   );
 
   const rescheduleReminder = useCallback(
@@ -1014,33 +1183,48 @@ export function useMesAssistant() {
 
       setReminders((prev) => prev.map((r) => (r.id === item.id ? updated : r)));
 
-      if (accessToken && item.source === 'google_tasks') {
+      if (item.source === 'google_tasks') {
+        const activeToken = await ensureFreshAccessToken();
+        if (!activeToken) {
+          setReminders((prev) => prev.map((r) => (r.id === item.id ? item : r)));
+          return;
+        }
         try {
-          const synced = await updateGoogleReminder(accessToken, updated);
+          const synced = await updateGoogleReminder(activeToken, updated);
           setReminders((prev) => prev.map((r) => (r.id === item.id ? synced : r)));
         } catch (err) {
-          setSyncError(
-            err instanceof Error ? err.message : 'Could not update reminder date.'
-          );
+          if (isAuthExpiredError(err)) {
+            markSessionExpired();
+          } else {
+            setSyncError(
+              err instanceof Error ? err.message : 'Could not update reminder date.'
+            );
+          }
           setReminders((prev) => prev.map((r) => (r.id === item.id ? item : r)));
         }
       }
     },
-    [accessToken]
+    [ensureFreshAccessToken, markSessionExpired]
   );
 
   const removeReminder = useCallback(
     async (item: ReminderItem) => {
       setReminders((prev) => prev.filter((r) => r.id !== item.id));
-      if (accessToken && item.source === 'google_tasks') {
+      if (item.source === 'google_tasks') {
+        const activeToken = await ensureFreshAccessToken();
+        if (!activeToken) return;
         try {
-          await deleteGoogleReminder(accessToken, item.id);
+          await deleteGoogleReminder(activeToken, item.id);
         } catch (err) {
-          setSyncError(err instanceof Error ? err.message : 'Could not delete reminder.');
+          if (isAuthExpiredError(err)) {
+            markSessionExpired();
+          } else {
+            setSyncError(err instanceof Error ? err.message : 'Could not delete reminder.');
+          }
         }
       }
     },
-    [accessToken]
+    [ensureFreshAccessToken, markSessionExpired]
   );
 
   const toggleBriefPin = useCallback(
