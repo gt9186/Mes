@@ -14,7 +14,7 @@ import {
   type AiProvider,
 } from '../services/geminiAssistant';
 import {
-  clearCachedGoogleSession,
+  clearExpiredOrMatchingSession,
   loadGoogleIdentityScript,
   readCachedGoogleSession,
   requestGoogleAccessToken,
@@ -80,6 +80,57 @@ function hasPendingDriveSyncFlag(): boolean {
 function isAuthExpiredError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
   return msg.includes('HTTP 401') || msg.includes('401');
+}
+
+function mergeById<T extends { id: string }>(primary: T[], secondary: T[]): T[] {
+  const seen = new Set(primary.map((item) => item.id));
+  const merged = [...primary];
+  for (const item of secondary) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Non-destructive union merge so an older stale Chrome tab can NEVER erase
+ * briefs, files, entities, or messages saved from another tab or device.
+ */
+function mergeKnowledgeBases(
+  remote: KnowledgeBaseStore,
+  local: KnowledgeBaseStore
+): KnowledgeBaseStore {
+  const remoteNewer = (remote.updatedAt || '') >= (local.updatedAt || '');
+  const primary = remoteNewer ? remote : local;
+  const secondary = remoteNewer ? local : remote;
+
+  const mergedMessages = mergeById(primary.messages, secondary.messages)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .slice(-20);
+
+  return {
+    version: Math.max(remote.version || 2, local.version || 2),
+    updatedAt: new Date().toISOString(),
+    briefs: mergeById(primary.briefs, secondary.briefs),
+    keptFiles: mergeById(primary.keptFiles, secondary.keptFiles),
+    entities: mergeById(primary.entities, secondary.entities),
+    entityRelations: mergeById(primary.entityRelations, secondary.entityRelations),
+    messages: mergedMessages,
+    topicSummaries: {
+      ...(secondary.topicSummaries || {}),
+      ...(primary.topicSummaries || {}),
+    },
+    dreamInsights:
+      primary.dreamInsights && primary.dreamInsights.length > 0
+        ? primary.dreamInsights
+        : secondary.dreamInsights,
+    lastDreamAt:
+      (primary.lastDreamAt || '') >= (secondary.lastDreamAt || '')
+        ? primary.lastDreamAt
+        : secondary.lastDreamAt,
+  };
 }
 
 interface CachedWorkspaceSnapshot {
@@ -312,36 +363,45 @@ export function useMesAssistant() {
 
   const isConnected = Boolean(accessToken);
 
-  const markSessionExpired = useCallback((message?: string) => {
-    clearCachedGoogleSession();
-    tokenExpiresAtRef.current = 0;
-    setAccessToken(null);
-    setUserProfile(null);
-    setSyncError(
-      message ||
-        'Your Google session expired (Google browser tokens last 1 hour). Tap Connect Google Account to sync.'
-    );
-  }, []);
+  const markSessionExpired = useCallback(
+    (message?: string, deadToken?: string | null, silent = false) => {
+      // Never wipe a fresh token written to localStorage by another Chrome tab
+      clearExpiredOrMatchingSession(deadToken ?? accessToken);
+      tokenExpiresAtRef.current = 0;
+      setAccessToken(null);
+      setUserProfile(null);
+      if (!silent) {
+        setSyncError(
+          message ||
+            'Your Google session expired (Google browser tokens last 1 hour). Tap Connect Google Account to sync.'
+        );
+      }
+    },
+    [accessToken]
+  );
 
   /**
-   * Returns a valid access token. If the current token is expired or within 90s of expiry,
-   * attempts a fresh OAuth token right away (works seamlessly inside click handlers like Send).
+   * Returns a valid access token. Always checks localStorage first so if another Chrome tab
+   * already refreshed the token, this older tab adopts it silently with zero popup.
    */
   const ensureFreshAccessToken = useCallback(async (): Promise<string | null> => {
+    const trimmedId = googleClientId.trim();
+    if (trimmedId) {
+      const shared = readCachedGoogleSession(trimmedId);
+      if (shared && Date.now() < shared.expiresAt - 90_000) {
+        if (shared.accessToken !== accessToken) {
+          tokenExpiresAtRef.current = shared.expiresAt;
+          setAccessToken(shared.accessToken);
+          setUserProfile(shared.profile);
+        }
+        return shared.accessToken;
+      }
+    }
+
     if (accessToken && Date.now() < tokenExpiresAtRef.current - 90_000) {
       return accessToken;
     }
-    const trimmedId = googleClientId.trim();
     if (!trimmedId) return null;
-
-    // Check if another tab already refreshed the localStorage token
-    const cached = readCachedGoogleSession(trimmedId);
-    if (cached) {
-      tokenExpiresAtRef.current = cached.expiresAt;
-      setAccessToken(cached.accessToken);
-      setUserProfile(cached.profile);
-      return cached.accessToken;
-    }
 
     // If we previously had an active session (now expired), try refreshing cleanly
     if (accessToken || tokenExpiresAtRef.current > 0) {
@@ -352,7 +412,7 @@ export function useMesAssistant() {
         setUserProfile(session.profile);
         return session.accessToken;
       } catch {
-        markSessionExpired();
+        markSessionExpired(undefined, accessToken);
         return null;
       }
     }
@@ -369,10 +429,20 @@ export function useMesAssistant() {
 
   const persistKbToDrive = useCallback(
     async (nextStore: KnowledgeBaseStore, tokenOverride?: string): Promise<boolean> => {
-      // Always preserve locally first so zero data is ever lost on 401
-      writeCachedWorkspace(nextStore, events, reminders);
+      // Merge against any newer localStorage snapshot written by another Chrome tab before saving
+      const latestShared = readCachedWorkspace();
+      const safeStore =
+        latestShared && latestShared.store.updatedAt > store.updatedAt
+          ? mergeKnowledgeBases(latestShared.store, nextStore)
+          : nextStore;
 
-      const token = tokenOverride || accessToken;
+      // Always preserve locally first so zero data is ever lost on 401
+      writeCachedWorkspace(safeStore, events, reminders);
+
+      const token =
+        tokenOverride ||
+        (googleClientId.trim() ? readCachedGoogleSession(googleClientId.trim())?.accessToken : null) ||
+        accessToken;
       if (!token) {
         if (googleClientId.trim()) {
           setPendingDriveSyncFlag(true);
@@ -387,7 +457,7 @@ export function useMesAssistant() {
           handles = init.handles;
           driveHandlesRef.current = handles;
         }
-        const updatedHandles = await saveKnowledgeBaseToDrive(token, handles, nextStore);
+        const updatedHandles = await saveKnowledgeBaseToDrive(token, handles, safeStore);
         driveHandlesRef.current = updatedHandles;
         setPendingDriveSyncFlag(false);
         return true;
@@ -395,14 +465,15 @@ export function useMesAssistant() {
         if (isAuthExpiredError(err)) {
           setPendingDriveSyncFlag(true);
           markSessionExpired(
-            'Your Google session expired after 1 hour. Your latest note is safely kept on this device — tap Connect Google Account to sync it to Google Drive.'
+            'Your Google session expired after 1 hour. Your latest note is safely kept on this device — tap Connect Google Account to sync it to Google Drive.',
+            token
           );
           return false;
         }
         throw err;
       }
     },
-    [accessToken, events, googleClientId, markSessionExpired, reminders]
+    [accessToken, events, googleClientId, markSessionExpired, reminders, store.updatedAt]
   );
 
   const syncAllWithGoogle = useCallback(
@@ -423,11 +494,11 @@ export function useMesAssistant() {
         const driveKb = normalizeKnowledgeBase(driveData.store);
         let finalKb = driveKb;
 
-        // Zero-data-loss recovery: if a previous write failed on 401, push newer local snapshot to Drive
+        // Zero-data-loss recovery: merge any unsynced local notes from a stale/offline tab with Drive
         if (hasPendingDriveSyncFlag()) {
           const localSnap = readCachedWorkspace();
-          if (localSnap && localSnap.store.updatedAt >= driveKb.updatedAt) {
-            finalKb = localSnap.store;
+          if (localSnap) {
+            finalKb = mergeKnowledgeBases(driveKb, localSnap.store);
             driveHandlesRef.current = await saveKnowledgeBaseToDrive(
               token,
               driveData.handles,
@@ -576,36 +647,98 @@ export function useMesAssistant() {
     };
   }, [googleClientId, syncAllWithGoogle]);
 
-  // Auto-refresh & expiry guard when returning to an open tab (e.g., overnight) or every 60s
+  // Cross-tab live sync + iPhone Chrome multi-tab stale-window handler
   useEffect(() => {
-    if (!accessToken) return;
+    const trimmedId = googleClientId.trim();
 
-    function checkExpiryOrRefresh() {
+    function adoptSharedSessionOrRefresh() {
       if (document.visibilityState !== 'visible') return;
-      if (tokenExpiresAtRef.current > 0 && Date.now() >= tokenExpiresAtRef.current - 60_000) {
-        // Token expired while tab was idle — honestly switch UI to Reconnect state
-        markSessionExpired();
-        return;
+
+      // 1. Check if another Chrome tab already signed in with a fresh token
+      if (trimmedId) {
+        const shared = readCachedGoogleSession(trimmedId);
+        if (shared) {
+          const tokenChanged = shared.accessToken !== accessToken;
+          tokenExpiresAtRef.current = shared.expiresAt;
+          if (tokenChanged) {
+            setAccessToken(shared.accessToken);
+            setUserProfile(shared.profile);
+            setSyncError(null);
+            void syncAllWithGoogle(shared.accessToken);
+            return;
+          }
+          if (Date.now() - lastSyncMsRef.current > 15_000) {
+            void syncAllWithGoogle(shared.accessToken);
+          }
+          return;
+        }
       }
-      if (Date.now() - lastSyncMsRef.current > 15_000) {
-        void syncAllWithGoogle(accessToken!);
+
+      // 2. No fresh token in any tab -> quietly downgrade stale tab to Reconnect state (no scary red banner)
+      if (accessToken && tokenExpiresAtRef.current > 0 && Date.now() >= tokenExpiresAtRef.current - 60_000) {
+        markSessionExpired(undefined, accessToken, true);
+      }
+
+      // 3. Even while disconnected, adopt any newer Knowledge Base snapshot saved by another Chrome tab
+      const latestSnap = readCachedWorkspace();
+      if (latestSnap && latestSnap.store.updatedAt > store.updatedAt) {
+        setStore(latestSnap.store);
+        setEvents(latestSnap.events);
+        setReminders(latestSnap.reminders);
+      }
+    }
+
+    function handleStorageChange(e: StorageEvent) {
+      if (e.key === 'mes.googleAuthSession.v2' && trimmedId) {
+        const shared = readCachedGoogleSession(trimmedId);
+        if (shared) {
+          tokenExpiresAtRef.current = shared.expiresAt;
+          setAccessToken(shared.accessToken);
+          setUserProfile(shared.profile);
+          setSyncError(null);
+          void syncAllWithGoogle(shared.accessToken);
+        } else if (e.newValue === null) {
+          tokenExpiresAtRef.current = 0;
+          setAccessToken(null);
+          setUserProfile(null);
+        }
+      } else if (e.key === LS_CACHED_WORKSPACE) {
+        const latestSnap = readCachedWorkspace();
+        if (latestSnap) {
+          setStore(latestSnap.store);
+          setEvents(latestSnap.events);
+          setReminders(latestSnap.reminders);
+        }
       }
     }
 
     const timer = window.setInterval(() => {
+      if (!accessToken) return;
       if (tokenExpiresAtRef.current > 0 && Date.now() >= tokenExpiresAtRef.current - 60_000) {
-        markSessionExpired();
+        // Before expiring this tab, check if another tab already refreshed the shared token
+        const shared = trimmedId ? readCachedGoogleSession(trimmedId) : null;
+        if (shared) {
+          tokenExpiresAtRef.current = shared.expiresAt;
+          setAccessToken(shared.accessToken);
+          setUserProfile(shared.profile);
+        } else {
+          markSessionExpired(undefined, accessToken, true);
+        }
       }
     }, 60_000);
 
-    document.addEventListener('visibilitychange', checkExpiryOrRefresh);
-    window.addEventListener('focus', checkExpiryOrRefresh);
+    document.addEventListener('visibilitychange', adoptSharedSessionOrRefresh);
+    window.addEventListener('focus', adoptSharedSessionOrRefresh);
+    window.addEventListener('pageshow', adoptSharedSessionOrRefresh);
+    window.addEventListener('storage', handleStorageChange);
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', checkExpiryOrRefresh);
-      window.removeEventListener('focus', checkExpiryOrRefresh);
+      document.removeEventListener('visibilitychange', adoptSharedSessionOrRefresh);
+      window.removeEventListener('focus', adoptSharedSessionOrRefresh);
+      window.removeEventListener('pageshow', adoptSharedSessionOrRefresh);
+      window.removeEventListener('storage', handleStorageChange);
     };
-  }, [accessToken, markSessionExpired, syncAllWithGoogle]);
+  }, [accessToken, googleClientId, markSessionExpired, store.updatedAt, syncAllWithGoogle]);
 
   const connectGoogle = useCallback(async () => {
     if (!googleClientId.trim()) {

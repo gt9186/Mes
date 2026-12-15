@@ -171,6 +171,25 @@ export function clearCachedGoogleSession(): void {
   }
 }
 
+/**
+ * Only removes the cached token if it is actually expired (or matches a specific dead token),
+ * preventing a stale Chrome tab from wiping a fresh token created by another open tab.
+ */
+export function clearExpiredOrMatchingSession(deadToken?: string | null): void {
+  try {
+    const raw = localStorage.getItem(SESSION_TOKEN_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Partial<StoredAuthSession>;
+    const isExpired = !parsed.expiresAt || Date.now() > parsed.expiresAt - 60_000;
+    const matchesDead = Boolean(deadToken && parsed.accessToken === deadToken);
+    if (isExpired || matchesDead) {
+      localStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export async function requestGoogleAccessToken(
   clientId: string,
   prompt: '' | 'none' | 'consent' | 'select_account' = '',
