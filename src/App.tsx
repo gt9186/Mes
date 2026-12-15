@@ -277,6 +277,7 @@ function MesWorkspace() {
             topicSummaries={mes.store.topicSummaries}
             dreamInsights={mes.store.dreamInsights}
             lastDreamAt={mes.store.lastDreamAt}
+            dreamInsightsDismissedAt={mes.store.dreamInsightsDismissedAt}
             events={mes.events}
             reminders={mes.reminders}
             dreaming={mes.dreaming}
@@ -289,6 +290,7 @@ function MesWorkspace() {
             onStartDream={mes.startDream}
             onApplyDream={mes.applyDream}
             onDismissDream={mes.dismissDream}
+            onDismissDreamInsights={mes.dismissDreamInsights}
             onUndoDream={mes.undoLastDream}
             onFetchKeptFileBlob={mes.fetchKeptFileBlob}
           />

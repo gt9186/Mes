@@ -198,6 +198,7 @@ export interface KnowledgeBaseStore {
   topicSummaries?: Record<string, string>;
   dreamInsights?: string[];
   lastDreamAt?: string;
+  dreamInsightsDismissedAt?: string;
 }
 
 export interface GoogleUserProfile {

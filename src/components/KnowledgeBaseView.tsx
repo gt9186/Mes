@@ -46,6 +46,7 @@ interface KnowledgeBaseViewProps {
   topicSummaries?: Record<string, string>;
   dreamInsights?: string[];
   lastDreamAt?: string;
+  dreamInsightsDismissedAt?: string;
   events: CalendarEvent[];
   reminders: ReminderItem[];
   dreaming: boolean;
@@ -58,6 +59,7 @@ interface KnowledgeBaseViewProps {
   onStartDream: () => Promise<void>;
   onApplyDream: () => Promise<void>;
   onDismissDream: () => void;
+  onDismissDreamInsights: () => Promise<void>;
   onUndoDream: () => Promise<void>;
   onFetchKeptFileBlob: (
     fileId: string,
@@ -172,6 +174,7 @@ export function KnowledgeBaseView({
   topicSummaries = {},
   dreamInsights = [],
   lastDreamAt,
+  dreamInsightsDismissedAt,
   events,
   reminders,
   dreaming,
@@ -184,6 +187,7 @@ export function KnowledgeBaseView({
   onStartDream,
   onApplyDream,
   onDismissDream,
+  onDismissDreamInsights,
   onUndoDream,
   onFetchKeptFileBlob,
 }: KnowledgeBaseViewProps) {
@@ -192,10 +196,16 @@ export function KnowledgeBaseView({
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [collapsedHubs, setCollapsedHubs] = useState<Record<string, boolean>>({});
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
-  const [showInsights, setShowInsights] = useState(true);
+  const [peekInsights, setPeekInsights] = useState(false);
   const [busyFileId, setBusyFileId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
+
+  const insightsDismissed = Boolean(
+    dreamInsightsDismissedAt &&
+      (!lastDreamAt || dreamInsightsDismissedAt >= lastDreamAt)
+  );
+  const showInsights = !insightsDismissed || peekInsights;
 
   useEffect(() => {
     return () => {
@@ -509,11 +519,23 @@ export function KnowledgeBaseView({
             })}
           </div>
 
-          {lastDreamAt && (
-            <span className="text-xs font-mono text-slate-400">
-              Last dreamed {lastDreamAt.slice(0, 10)}
-            </span>
-          )}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {dreamInsights.length > 0 && !showInsights && !query && (
+              <button
+                type="button"
+                onClick={() => setPeekInsights(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Advisory notes ({dreamInsights.length})</span>
+              </button>
+            )}
+            {lastDreamAt && (
+              <span className="text-xs font-mono text-slate-400">
+                Last dreamed {lastDreamAt.slice(0, 10)}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -527,7 +549,12 @@ export function KnowledgeBaseView({
             </h2>
             <button
               type="button"
-              onClick={() => setShowInsights(false)}
+              onClick={() => {
+                setPeekInsights(false);
+                if (!insightsDismissed) {
+                  void onDismissDreamInsights();
+                }
+              }}
               aria-label="Hide Dream insights"
               className="p-1 text-amber-700 hover:text-amber-950 rounded cursor-pointer"
             >

@@ -130,6 +130,10 @@ function mergeKnowledgeBases(
       (primary.lastDreamAt || '') >= (secondary.lastDreamAt || '')
         ? primary.lastDreamAt
         : secondary.lastDreamAt,
+    dreamInsightsDismissedAt:
+      (primary.dreamInsightsDismissedAt || '') >= (secondary.dreamInsightsDismissedAt || '')
+        ? primary.dreamInsightsDismissedAt
+        : secondary.dreamInsightsDismissedAt,
   };
 }
 
@@ -231,6 +235,10 @@ function normalizeKnowledgeBase(raw: Partial<KnowledgeBaseStore> | null): Knowle
         : undefined,
     dreamInsights: Array.isArray(raw.dreamInsights) ? raw.dreamInsights : undefined,
     lastDreamAt: typeof raw.lastDreamAt === 'string' ? raw.lastDreamAt : undefined,
+    dreamInsightsDismissedAt:
+      typeof raw.dreamInsightsDismissedAt === 'string'
+        ? raw.dreamInsightsDismissedAt
+        : undefined,
   };
 }
 
@@ -513,6 +521,17 @@ export function useMesAssistant() {
             driveData.handles,
             finalKb
           );
+        } else {
+          // Preserve a fresher local dismissal if a sync was already in flight when closed
+          const localSnap = readCachedWorkspace();
+          const localDismissedAt = localSnap?.store.dreamInsightsDismissedAt;
+          if (
+            localDismissedAt &&
+            localDismissedAt > (finalKb.dreamInsightsDismissedAt || '') &&
+            (!finalKb.lastDreamAt || localDismissedAt >= finalKb.lastDreamAt)
+          ) {
+            finalKb = { ...finalKb, dreamInsightsDismissedAt: localDismissedAt };
+          }
         }
 
         setStore(finalKb);
@@ -1522,6 +1541,7 @@ export function useMesAssistant() {
       },
       dreamInsights: dreamProposal.insights,
       lastDreamAt: now,
+      dreamInsightsDismissedAt: undefined,
     };
 
     setStore(nextStore);
@@ -1532,6 +1552,23 @@ export function useMesAssistant() {
   const dismissDream = useCallback(() => {
     setDreamProposal(null);
   }, []);
+
+  const dismissDreamInsights = useCallback(async () => {
+    const now = new Date().toISOString();
+    const dismissedAt =
+      store.lastDreamAt && store.lastDreamAt > now ? store.lastDreamAt : now;
+    const nextStore: KnowledgeBaseStore = {
+      ...store,
+      updatedAt: now,
+      dreamInsightsDismissedAt: dismissedAt,
+    };
+    setStore(nextStore);
+    try {
+      await persistKbToDrive(nextStore);
+    } catch {
+      // Dismissal is already saved locally; do not disrupt closing the strip.
+    }
+  }, [persistKbToDrive, store]);
 
   const undoLastDream = useCallback(async () => {
     if (!preDreamSnapshot) return;
@@ -1595,6 +1632,7 @@ export function useMesAssistant() {
     startDream,
     applyDream,
     dismissDream,
+    dismissDreamInsights,
     undoLastDream,
     fetchKeptFileBlob,
   };
