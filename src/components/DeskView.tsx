@@ -34,7 +34,7 @@ interface DeskViewProps {
   syncing: boolean;
   sending: boolean;
   onConnectGoogle: () => Promise<boolean>;
-  onSendMessage: (text: string, file?: File | null) => Promise<void>;
+  onSendMessage: (text: string, file?: File | null) => Promise<boolean>;
   onConfirmCalendar: (messageId: string, proposal: ProposedCalendarEvent) => Promise<void>;
   onDismissCalendar: (messageId: string, proposalId: string) => Promise<void>;
   onConfirmReminder: (messageId: string, proposal: ProposedReminder) => Promise<void>;
@@ -357,7 +357,12 @@ export function DeskView({
     setInput('');
     setAttachedFile(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
-    await onSendMessage(textToSend, fileToSend);
+    const sent = await onSendMessage(textToSend, fileToSend);
+    if (!sent) {
+      // Restore draft if Google sign-in was required so nothing typed is ever lost
+      setInput(textToSend);
+      setAttachedFile(fileToSend);
+    }
   }
 
   function handleDrop(e: DragEvent) {

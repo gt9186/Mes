@@ -193,7 +193,8 @@ export function clearExpiredOrMatchingSession(deadToken?: string | null): void {
 export async function requestGoogleAccessToken(
   clientId: string,
   prompt: '' | 'none' | 'consent' | 'select_account' = '',
-  hintEmail?: string
+  hintEmail?: string,
+  timeoutMs?: number
 ): Promise<StoredAuthSession> {
   const trimmed = clientId.trim();
   if (!trimmed) {
@@ -213,21 +214,44 @@ export async function requestGoogleAccessToken(
   const effectiveHint = (hintEmail || readSavedGoogleHintEmail()).trim() || undefined;
 
   const tokenResp = await new Promise<GisTokenResponse>((resolve, reject) => {
+    let settled = false;
+    let timerId: number | null = null;
+
+    const finishResolve = (resp: GisTokenResponse) => {
+      if (settled) return;
+      settled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      resolve(resp);
+    };
+
+    const finishReject = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      reject(err);
+    };
+
+    if (timeoutMs && timeoutMs > 0) {
+      timerId = window.setTimeout(() => {
+        finishReject(new Error('Automatic Google sign-in was paused by the browser.'));
+      }, timeoutMs);
+    }
+
     const client = oauth2.initTokenClient({
       client_id: trimmed,
       scope: GOOGLE_SCOPES,
       hint: effectiveHint,
       callback: (resp) => {
         if (resp.error) {
-          reject(new Error(resp.error_description || resp.error));
+          finishReject(new Error(resp.error_description || resp.error));
         } else if (!resp.access_token) {
-          reject(new Error('Google did not return an access token.'));
+          finishReject(new Error('Google did not return an access token.'));
         } else {
-          resolve(resp);
+          finishResolve(resp);
         }
       },
       error_callback: (err) => {
-        reject(new Error(err.message || err.type || 'Google sign-in popup closed or blocked.'));
+        finishReject(new Error(err.message || err.type || 'Google sign-in popup closed or blocked.'));
       },
     });
     client.requestAccessToken({ prompt });

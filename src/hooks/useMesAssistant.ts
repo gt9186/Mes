@@ -343,6 +343,8 @@ export function useMesAssistant() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [userProfile, setUserProfile] = useState<GoogleUserProfile | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [hasSyncedSession, setHasSyncedSession] = useState(false);
+  const [hasPendingSync, setHasPendingSync] = useState<boolean>(() => hasPendingDriveSyncFlag());
   const [sending, setSending] = useState(false);
   const [dreaming, setDreaming] = useState(false);
   const [dreamProposal, setDreamProposal] = useState<DreamProposal | null>(null);
@@ -378,10 +380,11 @@ export function useMesAssistant() {
       tokenExpiresAtRef.current = 0;
       setAccessToken(null);
       setUserProfile(null);
+      setHasSyncedSession(false);
       if (!silent) {
         setSyncError(
           message ||
-            'Your Google session expired (Google browser tokens last 1 hour). Tap Connect Google Account to sync.'
+            'Your Google session expired (Google browser tokens last 1 hour). Sign in with Google to sync.'
         );
       }
     },
@@ -411,21 +414,17 @@ export function useMesAssistant() {
     }
     if (!trimmedId) return null;
 
-    // If we previously had an active session (now expired), try refreshing cleanly
-    if (accessToken || tokenExpiresAtRef.current > 0) {
-      try {
-        const session = await requestGoogleAccessToken(trimmedId, '');
-        tokenExpiresAtRef.current = session.expiresAt;
-        setAccessToken(session.accessToken);
-        setUserProfile(session.profile);
-        return session.accessToken;
-      } catch {
-        markSessionExpired(undefined, accessToken);
-        return null;
-      }
+    // Attempt a fresh Google sign-in right inside the user's click gesture
+    try {
+      const session = await requestGoogleAccessToken(trimmedId, '');
+      tokenExpiresAtRef.current = session.expiresAt;
+      setAccessToken(session.accessToken);
+      setUserProfile(session.profile);
+      return session.accessToken;
+    } catch {
+      markSessionExpired(undefined, accessToken);
+      return null;
     }
-
-    return null;
   }, [accessToken, googleClientId, markSessionExpired]);
 
   // Keep local snapshot fresh whenever connected data changes
@@ -454,6 +453,7 @@ export function useMesAssistant() {
       if (!token) {
         if (googleClientId.trim()) {
           setPendingDriveSyncFlag(true);
+          setHasPendingSync(true);
         }
         return false;
       }
@@ -468,12 +468,14 @@ export function useMesAssistant() {
         const updatedHandles = await saveKnowledgeBaseToDrive(token, handles, safeStore);
         driveHandlesRef.current = updatedHandles;
         setPendingDriveSyncFlag(false);
+        setHasPendingSync(false);
         return true;
       } catch (err) {
         if (isAuthExpiredError(err)) {
           setPendingDriveSyncFlag(true);
+          setHasPendingSync(true);
           markSessionExpired(
-            'Your Google session expired after 1 hour. Your latest note is safely kept on this device — tap Connect Google Account to sync it to Google Drive.',
+            'Your Google session expired after 1 hour. Your latest note is safely kept on this device — tap Sign in with Google to sync it to Google Drive.',
             token
           );
           return false;
@@ -514,6 +516,7 @@ export function useMesAssistant() {
             );
           }
           setPendingDriveSyncFlag(false);
+          setHasPendingSync(false);
         } else if (!driveData.handles.kbFileId) {
           // Brand new Drive vault: persist initial file
           driveHandlesRef.current = await saveKnowledgeBaseToDrive(
@@ -605,6 +608,7 @@ export function useMesAssistant() {
 
         lastSyncMsRef.current = Date.now();
         setLastSyncedAt(new Date().toISOString());
+        setHasSyncedSession(true);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Google sync failed.';
         if (isAuthExpiredError(err)) {
@@ -645,7 +649,7 @@ export function useMesAssistant() {
 
     let cancelled = false;
     setSyncing(true);
-    requestGoogleAccessToken(trimmedId, '')
+    requestGoogleAccessToken(trimmedId, '', undefined, 3000)
       .then((session) => {
         if (cancelled) return;
         tokenExpiresAtRef.current = session.expiresAt;
@@ -720,6 +724,7 @@ export function useMesAssistant() {
           tokenExpiresAtRef.current = 0;
           setAccessToken(null);
           setUserProfile(null);
+          setHasSyncedSession(false);
         }
       } else if (e.key === LS_CACHED_WORKSPACE) {
         const latestSnap = readCachedWorkspace();
@@ -784,9 +789,11 @@ export function useMesAssistant() {
     revokeGoogleSession(accessToken);
     clearCachedWorkspace();
     setPendingDriveSyncFlag(false);
+    setHasPendingSync(false);
     tokenExpiresAtRef.current = 0;
     setAccessToken(null);
     setUserProfile(null);
+    setHasSyncedSession(false);
     driveHandlesRef.current = null;
     setSyncError(null);
     setLastSyncedAt('');
@@ -866,9 +873,9 @@ export function useMesAssistant() {
   );
 
   const sendMessage = useCallback(
-    async (userText: string, file?: File | null) => {
+    async (userText: string, file?: File | null): Promise<boolean> => {
       const trimmed = userText.trim();
-      if (!trimmed && !file) return;
+      if (!trimmed && !file) return false;
 
       setSending(true);
       setSyncError(null);
@@ -876,6 +883,13 @@ export function useMesAssistant() {
 
       // Pre-flight token refresh inside the user's Send click gesture before async AI calls
       const activeToken = await ensureFreshAccessToken();
+      if (googleClientId.trim() && !activeToken) {
+        markSessionExpired(
+          'Please sign in with Google before sending so your note is saved to your latest Drive Knowledge Base.'
+        );
+        setSending(false);
+        return false;
+      }
 
       let uploadedDriveId = '';
       if (file) {
@@ -900,7 +914,7 @@ export function useMesAssistant() {
               );
             }
             setSending(false);
-            return;
+            return false;
           }
         }
       }
@@ -1092,6 +1106,7 @@ export function useMesAssistant() {
 
         setStore(nextStore);
         await persistKbToDrive(nextStore, activeToken || undefined);
+        return true;
       } catch (err) {
         const errMsg =
           err instanceof Error ? err.message : 'Mes could not process that message.';
@@ -1106,6 +1121,7 @@ export function useMesAssistant() {
           ...prev,
           messages: [...prev.messages, failReply].slice(-20),
         }));
+        return true;
       } finally {
         setSending(false);
       }
@@ -1117,6 +1133,7 @@ export function useMesAssistant() {
       aiProvider,
       ensureFreshAccessToken,
       events,
+      googleClientId,
       markSessionExpired,
       persistKbToDrive,
       reminders,
@@ -1601,6 +1618,8 @@ export function useMesAssistant() {
     events,
     reminders,
     isConnected,
+    hasSyncedSession,
+    hasPendingSync,
     userProfile,
     syncing,
     sending,

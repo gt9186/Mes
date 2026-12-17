@@ -12,6 +12,7 @@ import { CalendarRemindersView } from './components/CalendarRemindersView';
 import { DeskView } from './components/DeskView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { GoogleAuthGateModal } from './components/GoogleAuthGateModal';
 import { KnowledgeBaseView } from './components/KnowledgeBaseView';
 import { SettingsView } from './components/SettingsView';
 import { useGlobalSearch, type SearchDocument } from './hooks/useGlobalSearch';
@@ -26,10 +27,18 @@ function MesWorkspace() {
   const mes = useMesAssistant();
   const [activeView, setActiveView] = useState<NavView>('desk');
   const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [demoPreviewAccepted, setDemoPreviewAccepted] = useState(false);
   const [kbFocusTarget, setKbFocusTarget] = useState<{
     query?: string;
     entityId?: string;
   } | null>(null);
+
+  const hasGoogleClientId = Boolean(mes.googleClientId.trim());
+  const isFullyReady = mes.isConnected && mes.hasSyncedSession;
+  const authGateOpen =
+    activeView !== 'settings' &&
+    !isFullyReady &&
+    !(demoPreviewAccepted && !hasGoogleClientId);
 
   const { searchAll, totalIndexed } = useGlobalSearch({
     briefs: mes.store.briefs,
@@ -42,6 +51,7 @@ function MesWorkspace() {
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if (authGateOpen) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchModalOpen((v) => !v);
@@ -49,7 +59,7 @@ function MesWorkspace() {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [authGateOpen]);
 
   function handleSelectSearchResult(doc: SearchDocument) {
     if (doc.kind === 'event' || doc.kind === 'reminder') {
@@ -221,7 +231,9 @@ function MesWorkspace() {
                   ? 'Synced'
                   : mes.syncing
                     ? 'Connecting...'
-                    : 'Connect'}
+                    : !hasGoogleClientId && demoPreviewAccepted
+                      ? 'Demo (Unsaved)'
+                      : 'Connect'}
               </span>
               <Settings className="w-3.5 h-3.5 shrink-0" />
             </button>
@@ -376,6 +388,21 @@ function MesWorkspace() {
           </button>
         </div>
       </nav>
+
+      {/* Mandatory Google Sign-In Gate (blocks stale offline edits before login/sync) */}
+      <GoogleAuthGateModal
+        open={authGateOpen}
+        isConnected={mes.isConnected}
+        hasSyncedSession={mes.hasSyncedSession}
+        hasGoogleClientId={hasGoogleClientId}
+        hasPendingSync={mes.hasPendingSync}
+        syncing={mes.syncing}
+        syncError={mes.syncError}
+        onConnectGoogle={mes.connectGoogle}
+        onRetrySync={mes.refreshSync}
+        onOpenSettings={() => setActiveView('settings')}
+        onContinueDemo={!hasGoogleClientId ? () => setDemoPreviewAccepted(true) : undefined}
+      />
 
       <GlobalSearchModal
         open={searchModalOpen}
