@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import {
   Bell,
   Calendar,
@@ -33,6 +33,7 @@ interface DeskViewProps {
   aiProviderLabel: string;
   syncing: boolean;
   sending: boolean;
+  disabledByAuthGate?: boolean;
   onConnectGoogle: () => Promise<boolean>;
   onSendMessage: (text: string, file?: File | null) => Promise<boolean>;
   onConfirmCalendar: (messageId: string, proposal: ProposedCalendarEvent) => Promise<void>;
@@ -305,6 +306,7 @@ export function DeskView({
   aiProviderLabel,
   syncing,
   sending,
+  disabledByAuthGate = false,
   onConnectGoogle,
   onSendMessage,
   onConfirmCalendar,
@@ -314,12 +316,31 @@ export function DeskView({
   onOpenCitation,
   onNavigate,
 }: DeskViewProps) {
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState<string>(() => {
+    try {
+      return localStorage.getItem('mes.composerDraft.v1') || '';
+    } catch {
+      return '';
+    }
+  });
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Auto-save unsent draft locally so an idle logout or Safari reload NEVER loses typed text
+  useEffect(() => {
+    try {
+      if (input.trim()) {
+        localStorage.setItem('mes.composerDraft.v1', input);
+      } else {
+        localStorage.removeItem('mes.composerDraft.v1');
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [input]);
 
   const formattedDate = new Date().toLocaleDateString([], {
     weekday: 'long',
@@ -351,17 +372,19 @@ export function DeskView({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if ((!input.trim() && !attachedFile) || sending) return;
+    if (disabledByAuthGate || (!input.trim() && !attachedFile) || sending) return;
     const textToSend = input;
     const fileToSend = attachedFile;
-    setInput('');
-    setAttachedFile(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
     const sent = await onSendMessage(textToSend, fileToSend);
-    if (!sent) {
-      // Restore draft if Google sign-in was required so nothing typed is ever lost
-      setInput(textToSend);
-      setAttachedFile(fileToSend);
+    if (sent) {
+      setInput('');
+      setAttachedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      try {
+        localStorage.removeItem('mes.composerDraft.v1');
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -519,15 +542,21 @@ export function DeskView({
             <textarea
               rows={3}
               value={input}
+              disabled={disabledByAuthGate || sending}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
+                if (disabledByAuthGate) return;
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   void handleSubmit(e);
                 }
               }}
-              placeholder="Text Mes a note, meeting, reminder, or drop a file to keep..."
-              className="w-full px-3 py-2 text-base bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none resize-none"
+              placeholder={
+                disabledByAuthGate
+                  ? 'Sign in with Google to continue...'
+                  : 'Text Mes a note, meeting, reminder, or drop a file to keep...'
+              }
+              className="w-full px-3 py-2 text-base bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none resize-none disabled:opacity-50"
             />
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 px-1">
               <label
@@ -549,7 +578,7 @@ export function DeskView({
 
               <button
                 type="submit"
-                disabled={sending || (!input.trim() && !attachedFile)}
+                disabled={disabledByAuthGate || sending || (!input.trim() && !attachedFile)}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-45"
               >
                 {sending ? (

@@ -61,6 +61,20 @@ function MesWorkspace() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [authGateOpen]);
 
+  // Immediately blur any focused input & update browser tab title when session locks
+  useEffect(() => {
+    if (authGateOpen) {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      document.title = mes.isConnected
+        ? 'Syncing... — Mes'
+        : 'Sign in required — Mes';
+    } else {
+      document.title = 'Mes — Personal Assistant';
+    }
+  }, [authGateOpen, mes.isConnected]);
+
   function handleSelectSearchResult(doc: SearchDocument) {
     if (doc.kind === 'event' || doc.kind === 'reminder') {
       setActiveView('schedule');
@@ -269,6 +283,7 @@ function MesWorkspace() {
             aiProviderLabel={AI_PROVIDER_PRESETS[mes.aiProvider].label.split(' (')[0]}
             syncing={mes.syncing}
             sending={mes.sending}
+            disabledByAuthGate={authGateOpen}
             onConnectGoogle={mes.connectGoogle}
             onSendMessage={mes.sendMessage}
             onConfirmCalendar={mes.confirmCalendarProposal}

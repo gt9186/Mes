@@ -19,6 +19,7 @@ import {
   readCachedGoogleSession,
   requestGoogleAccessToken,
   revokeGoogleSession,
+  TOKEN_EXPIRY_BUFFER_MS,
 } from '../services/googleAuth';
 import {
   createGoogleCalendarEvent,
@@ -26,6 +27,7 @@ import {
 } from '../services/googleCalendar';
 import {
   downloadFileFromDriveVault,
+  fetchLatestKnowledgeBaseFromDrive,
   initializeDriveVault,
   saveKnowledgeBaseToDrive,
   saveSettingsToDrive,
@@ -399,7 +401,7 @@ export function useMesAssistant() {
     const trimmedId = googleClientId.trim();
     if (trimmedId) {
       const shared = readCachedGoogleSession(trimmedId);
-      if (shared && Date.now() < shared.expiresAt - 90_000) {
+      if (shared && Date.now() < shared.expiresAt - TOKEN_EXPIRY_BUFFER_MS) {
         if (shared.accessToken !== accessToken) {
           tokenExpiresAtRef.current = shared.expiresAt;
           setAccessToken(shared.accessToken);
@@ -409,7 +411,7 @@ export function useMesAssistant() {
       }
     }
 
-    if (accessToken && Date.now() < tokenExpiresAtRef.current - 90_000) {
+    if (accessToken && Date.now() < tokenExpiresAtRef.current - TOKEN_EXPIRY_BUFFER_MS) {
       return accessToken;
     }
     if (!trimmedId) return null;
@@ -670,17 +672,16 @@ export function useMesAssistant() {
     };
   }, [googleClientId, syncAllWithGoogle]);
 
-  // Cross-tab live sync + iPhone Chrome multi-tab stale-window handler
+  // Cross-tab live sync + aggressive Safari/iPhone idle-logout & sleep-wake watcher
   useEffect(() => {
     const trimmedId = googleClientId.trim();
+    let lastInteractionCheckMs = 0;
 
-    function adoptSharedSessionOrRefresh() {
-      if (document.visibilityState !== 'visible') return;
-
-      // 1. Check if another Chrome tab already signed in with a fresh token
+    function expireIfStaleOrAdoptShared(triggerSyncIfIdleMs: number) {
+      // 1. Check if another tab already signed in with a valid token
       if (trimmedId) {
         const shared = readCachedGoogleSession(trimmedId);
-        if (shared) {
+        if (shared && Date.now() < shared.expiresAt - TOKEN_EXPIRY_BUFFER_MS) {
           const tokenChanged = shared.accessToken !== accessToken;
           tokenExpiresAtRef.current = shared.expiresAt;
           if (tokenChanged) {
@@ -690,25 +691,49 @@ export function useMesAssistant() {
             void syncAllWithGoogle(shared.accessToken);
             return;
           }
-          if (Date.now() - lastSyncMsRef.current > 15_000) {
+          if (Date.now() - lastSyncMsRef.current > triggerSyncIfIdleMs) {
             void syncAllWithGoogle(shared.accessToken);
           }
           return;
         }
       }
 
-      // 2. No fresh token in any tab -> quietly downgrade stale tab to Reconnect state (no scary red banner)
-      if (accessToken && tokenExpiresAtRef.current > 0 && Date.now() >= tokenExpiresAtRef.current - 60_000) {
-        markSessionExpired(undefined, accessToken, true);
+      // 2. If React still thinks we're connected, but cached session is gone or within 3 min of expiry -> lock immediately!
+      if (accessToken) {
+        const localExpired =
+          tokenExpiresAtRef.current <= 0 ||
+          Date.now() >= tokenExpiresAtRef.current - TOKEN_EXPIRY_BUFFER_MS;
+        const missingShared = Boolean(trimmedId && !readCachedGoogleSession(trimmedId));
+        if (localExpired || missingShared) {
+          markSessionExpired(
+            'Your Google session timed out while idle. Sign in with Google to load your latest workspace before continuing.',
+            accessToken
+          );
+          return;
+        }
       }
 
-      // 3. Even while disconnected, adopt any newer Knowledge Base snapshot saved by another Chrome tab
+      // 3. Even while disconnected, adopt any newer Knowledge Base snapshot saved by another tab
       const latestSnap = readCachedWorkspace();
       if (latestSnap && latestSnap.store.updatedAt > store.updatedAt) {
         setStore(latestSnap.store);
         setEvents(latestSnap.events);
         setReminders(latestSnap.reminders);
       }
+    }
+
+    function adoptSharedSessionOrRefresh() {
+      if (document.visibilityState !== 'visible') return;
+      expireIfStaleOrAdoptShared(15_000);
+    }
+
+    function handleUserInteraction() {
+      const nowMs = Date.now();
+      if (nowMs - lastInteractionCheckMs < 2_000) return;
+      lastInteractionCheckMs = nowMs;
+      // On the very first touch/click/keystroke after returning to an idle Safari window:
+      // lock immediately if expired, or verify live with Google if idle > 3 minutes.
+      expireIfStaleOrAdoptShared(3 * 60_000);
     }
 
     function handleStorageChange(e: StorageEvent) {
@@ -736,30 +761,29 @@ export function useMesAssistant() {
       }
     }
 
+    // Fast 10-second wall-clock check catches expiry & Mac sleep/wake promptly
     const timer = window.setInterval(() => {
       if (!accessToken) return;
-      if (tokenExpiresAtRef.current > 0 && Date.now() >= tokenExpiresAtRef.current - 60_000) {
-        // Before expiring this tab, check if another tab already refreshed the shared token
-        const shared = trimmedId ? readCachedGoogleSession(trimmedId) : null;
-        if (shared) {
-          tokenExpiresAtRef.current = shared.expiresAt;
-          setAccessToken(shared.accessToken);
-          setUserProfile(shared.profile);
-        } else {
-          markSessionExpired(undefined, accessToken, true);
-        }
-      }
-    }, 60_000);
+      expireIfStaleOrAdoptShared(10 * 60_000);
+    }, 10_000);
 
     document.addEventListener('visibilitychange', adoptSharedSessionOrRefresh);
     window.addEventListener('focus', adoptSharedSessionOrRefresh);
     window.addEventListener('pageshow', adoptSharedSessionOrRefresh);
+    window.addEventListener('online', adoptSharedSessionOrRefresh);
+    window.addEventListener('pointerdown', handleUserInteraction, { passive: true });
+    window.addEventListener('keydown', handleUserInteraction);
+    window.addEventListener('focusin', handleUserInteraction);
     window.addEventListener('storage', handleStorageChange);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', adoptSharedSessionOrRefresh);
       window.removeEventListener('focus', adoptSharedSessionOrRefresh);
       window.removeEventListener('pageshow', adoptSharedSessionOrRefresh);
+      window.removeEventListener('online', adoptSharedSessionOrRefresh);
+      window.removeEventListener('pointerdown', handleUserInteraction);
+      window.removeEventListener('keydown', handleUserInteraction);
+      window.removeEventListener('focusin', handleUserInteraction);
       window.removeEventListener('storage', handleStorageChange);
     };
   }, [accessToken, googleClientId, markSessionExpired, store.updatedAt, syncAllWithGoogle]);
@@ -885,10 +909,55 @@ export function useMesAssistant() {
       const activeToken = await ensureFreshAccessToken();
       if (googleClientId.trim() && !activeToken) {
         markSessionExpired(
-          'Please sign in with Google before sending so your note is saved to your latest Drive Knowledge Base.'
+          'Please sign in with Google before sending — your draft text is safely kept in the box.'
         );
         setSending(false);
         return false;
+      }
+
+      // Live Google Drive verification & fresh merge before processing:
+      // Confirms the token is genuinely accepted by Google right now (no silent 401 after AI runs)
+      // AND ensures an idle Safari tab merges any newer notes from iPhone before writing.
+      let baseStore = store;
+      if (activeToken && (!driveHandlesRef.current || Date.now() - lastSyncMsRef.current > 30_000)) {
+        try {
+          if (driveHandlesRef.current) {
+            const latest = await fetchLatestKnowledgeBaseFromDrive(
+              activeToken,
+              driveHandlesRef.current
+            );
+            driveHandlesRef.current = latest.handles;
+            if (latest.store) {
+              baseStore = mergeKnowledgeBases(normalizeKnowledgeBase(latest.store), store);
+              setStore(baseStore);
+            }
+          } else {
+            const init = await initializeDriveVault(activeToken);
+            driveHandlesRef.current = init.handles;
+            if (init.store) {
+              baseStore = mergeKnowledgeBases(normalizeKnowledgeBase(init.store), store);
+              setStore(baseStore);
+            }
+          }
+          lastSyncMsRef.current = Date.now();
+        } catch (err) {
+          if (isAuthExpiredError(err)) {
+            markSessionExpired(
+              'Your Google session expired while idle. Sign in with Google — your draft text is safely kept in the box.',
+              activeToken
+            );
+            setSending(false);
+            return false;
+          }
+          // Non-auth transient network blip: warn clearly and keep draft intact rather than risking data loss
+          setSyncError(
+            err instanceof Error
+              ? `Could not verify Google Drive before sending: ${err.message}`
+              : 'Could not reach Google Drive before sending. Your draft text is still in the box.'
+          );
+          setSending(false);
+          return false;
+        }
       }
 
       let uploadedDriveId = '';
@@ -949,19 +1018,19 @@ export function useMesAssistant() {
               baseUrl: aiBaseUrl,
               userText: trimmed,
               file,
-              store,
+              store: baseStore,
               events,
               reminders,
             })
           : await processMessageInDemoMode({
               userText: trimmed,
               file,
-              store,
+              store: baseStore,
             });
 
         const replyTime = new Date().toISOString();
 
-        let nextBriefs = [...store.briefs];
+        let nextBriefs = [...baseStore.briefs];
         const savedBriefTitles: string[] = [];
         for (const b of result.briefs) {
           nextBriefs = [
@@ -981,7 +1050,7 @@ export function useMesAssistant() {
           savedBriefTitles.push(b.title);
         }
 
-        let nextFiles = [...store.keptFiles];
+        let nextFiles = [...baseStore.keptFiles];
         let savedFileName = '';
         if (file) {
           const keptId = makeId('file');
@@ -1032,7 +1101,7 @@ export function useMesAssistant() {
           ];
         }
 
-        let nextEntities = [...store.entities];
+        let nextEntities = [...baseStore.entities];
         const savedEntityNames: string[] = [];
         for (const e of result.entities) {
           const res = upsertEntityInList(nextEntities, e, replyTime);
@@ -1040,7 +1109,7 @@ export function useMesAssistant() {
           if (res.entity) savedEntityNames.push(res.entity.name);
         }
 
-        let nextRelations = [...store.entityRelations];
+        let nextRelations = [...baseStore.entityRelations];
         for (const rel of result.entityRelations) {
           const srcRes = upsertEntityInList(
             nextEntities,
@@ -1095,13 +1164,13 @@ export function useMesAssistant() {
         };
 
         const nextStore: KnowledgeBaseStore = {
-          ...store,
+          ...baseStore,
           updatedAt: replyTime,
           briefs: nextBriefs,
           keptFiles: nextFiles,
           entities: nextEntities,
           entityRelations: nextRelations,
-          messages: [...store.messages, userMsg, mesMsg].slice(-20),
+          messages: [...baseStore.messages, userMsg, mesMsg].slice(-20),
         };
 
         setStore(nextStore);

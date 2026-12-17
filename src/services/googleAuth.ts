@@ -10,6 +10,8 @@ export const GOOGLE_SCOPES = [
 
 const SESSION_TOKEN_KEY = 'mes.googleAuthSession.v2';
 const HINT_EMAIL_KEY = 'mes.googleHintEmail.v2';
+// Expire client tokens 3 minutes before Google's hard 60-minute cutoff so slow AI calls + Drive saves never race 401
+export const TOKEN_EXPIRY_BUFFER_MS = 180_000;
 
 interface StoredAuthSession {
   accessToken: string;
@@ -146,7 +148,7 @@ export function readCachedGoogleSession(expectedClientId: string): StoredAuthSes
       !parsed.accessToken ||
       !parsed.expiresAt ||
       parsed.clientId !== expectedClientId ||
-      Date.now() > parsed.expiresAt - 60_000
+      Date.now() > parsed.expiresAt - TOKEN_EXPIRY_BUFFER_MS
     ) {
       localStorage.removeItem(SESSION_TOKEN_KEY);
       return null;
@@ -180,7 +182,7 @@ export function clearExpiredOrMatchingSession(deadToken?: string | null): void {
     const raw = localStorage.getItem(SESSION_TOKEN_KEY);
     if (!raw) return;
     const parsed = JSON.parse(raw) as Partial<StoredAuthSession>;
-    const isExpired = !parsed.expiresAt || Date.now() > parsed.expiresAt - 60_000;
+    const isExpired = !parsed.expiresAt || Date.now() > parsed.expiresAt - TOKEN_EXPIRY_BUFFER_MS;
     const matchesDead = Boolean(deadToken && parsed.accessToken === deadToken);
     if (isExpired || matchesDead) {
       localStorage.removeItem(SESSION_TOKEN_KEY);

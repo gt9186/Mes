@@ -153,12 +153,32 @@ async function downloadJsonFile<T>(
       headers: { Authorization: `Bearer ${accessToken}` },
     }
   );
-  if (!res.ok) return null;
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new Error(`Google Drive read error (HTTP ${res.status}).`);
+  }
   try {
     return (await res.json()) as T;
   } catch {
     return null;
   }
+}
+
+/**
+ * Lightweight live Google Drive check + latest Knowledge Base fetch (~150ms).
+ * Used before sending messages to confirm the OAuth token is genuinely accepted by Google
+ * AND ensure a returning Safari tab merges the freshest Drive copy before writing.
+ */
+export async function fetchLatestKnowledgeBaseFromDrive(
+  accessToken: string,
+  handles: DriveVaultHandles
+): Promise<{ handles: DriveVaultHandles; store: KnowledgeBaseStore | null }> {
+  if (handles.kbFileId) {
+    const store = await downloadJsonFile<KnowledgeBaseStore>(accessToken, handles.kbFileId);
+    return { handles, store };
+  }
+  const init = await initializeDriveVault(accessToken);
+  return { handles: init.handles, store: init.store };
 }
 
 export async function initializeDriveVault(accessToken: string): Promise<{
