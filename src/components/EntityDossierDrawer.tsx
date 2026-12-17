@@ -1,11 +1,15 @@
+import { useState } from 'react';
 import {
   Bell,
   BookOpen,
   Building2,
   Calendar,
+  Check,
   Eye,
   FileText,
   GitBranch,
+  Pencil,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
@@ -30,6 +34,17 @@ interface EntityDossierDrawerProps {
   onClose: () => void;
   onSelectEntity: (entityId: string) => void;
   onPreviewFile: (item: KeptFile) => Promise<void>;
+  onUpdateEntity?: (
+    entityId: string,
+    patch: {
+      name: string;
+      kind: EntityItem['kind'];
+      roleOrSector: string;
+      notes: string;
+      externalUrl: string;
+    }
+  ) => Promise<void>;
+  onDeleteEntity?: (entityId: string) => Promise<void>;
 }
 
 function splitBullets(raw: string): string[] {
@@ -57,8 +72,45 @@ export function EntityDossierDrawer({
   onClose,
   onSelectEntity,
   onPreviewFile,
+  onUpdateEntity,
+  onDeleteEntity,
 }: EntityDossierDrawerProps) {
+  const [editing, setEditing] = useState(false);
+  const [draftName, setDraftName] = useState('');
+  const [draftKind, setDraftKind] = useState<EntityItem['kind']>('person');
+  const [draftRole, setDraftRole] = useState('');
+  const [draftNotes, setDraftNotes] = useState('');
+  const [draftUrl, setDraftUrl] = useState('');
+  const [saving, setSaving] = useState(false);
+
   if (!entity) return null;
+
+  function startEditing() {
+    if (!entity) return;
+    setDraftName(entity.name);
+    setDraftKind(entity.kind);
+    setDraftRole(entity.roleOrSector);
+    setDraftNotes(entity.notes);
+    setDraftUrl(entity.externalUrl);
+    setEditing(true);
+  }
+
+  async function handleSaveEntity() {
+    if (!entity || !onUpdateEntity || !draftName.trim()) return;
+    setSaving(true);
+    try {
+      await onUpdateEntity(entity.id, {
+        name: draftName.trim(),
+        kind: draftKind,
+        roleOrSector: draftRole.trim(),
+        notes: draftNotes.trim(),
+        externalUrl: draftUrl.trim(),
+      });
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const entityMap = new Map(entities.map((e) => [e.id, e]));
   const matchTokens = [entity.name, ...(entity.aliases || [])]
@@ -137,18 +189,113 @@ export function EntityDossierDrawer({
               )}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dossier"
-            className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onUpdateEntity && (
+              <button
+                type="button"
+                onClick={() => (editing ? setEditing(false) : startEditing())}
+                title="Edit contact"
+                aria-label="Edit contact"
+                className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                  editing
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-300 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+            )}
+            {onDeleteEntity && (
+              <button
+                type="button"
+                onClick={() => {
+                  void onDeleteEntity(entity.id);
+                  onClose();
+                }}
+                title="Delete contact"
+                aria-label="Delete contact"
+                className="p-1.5 text-slate-300 hover:text-rose-300 rounded-lg hover:bg-white/10 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close dossier"
+              className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Dossier Content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#f7f9fc]">
+          {editing && (
+            <section className="bg-white border border-indigo-200 rounded-xl p-4 space-y-3 text-xs shadow-xs">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-800">
+                Edit Contact / Organization
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  placeholder="Name"
+                  className="sm:col-span-2 px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                />
+                <select
+                  value={draftKind}
+                  onChange={(e) => setDraftKind(e.target.value as EntityItem['kind'])}
+                  aria-label="Entity type"
+                  className="px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="person">Person</option>
+                  <option value="corporation">Organization</option>
+                </select>
+              </div>
+              <input
+                type="text"
+                value={draftRole}
+                onChange={(e) => setDraftRole(e.target.value)}
+                placeholder="Role or sector"
+                className="w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+              />
+              <textarea
+                rows={4}
+                value={draftNotes}
+                onChange={(e) => setDraftNotes(e.target.value)}
+                placeholder="Notes (one bullet per line)"
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500 resize-y"
+              />
+              <input
+                type="url"
+                value={draftUrl}
+                onChange={(e) => setDraftUrl(e.target.value)}
+                placeholder="External URL (optional)"
+                className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditing(false)}
+                  className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={saving || !draftName.trim()}
+                  onClick={() => void handleSaveEntity()}
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{saving ? 'Saving...' : 'Save Changes'}</span>
+                </button>
+              </div>
+            </section>
+          )}
           {/* Profile Notes */}
           {noteBullets.length > 0 && (
             <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">

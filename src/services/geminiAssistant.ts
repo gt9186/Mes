@@ -118,6 +118,56 @@ export interface AssistantExtractedRelation {
   notes: string;
 }
 
+export interface AssistantGlobalReplacement {
+  find: string;
+  replace: string;
+}
+
+export interface AssistantBriefUpdate {
+  briefId: string;
+  matchTitle?: string;
+  action: 'update' | 'delete';
+  title?: string;
+  summary?: string;
+  category?: KnowledgeCategory;
+  pinned?: boolean;
+  topicCluster?: string;
+}
+
+export interface AssistantEntityUpdate {
+  entityId: string;
+  matchName?: string;
+  action: 'update' | 'delete';
+  name?: string;
+  kind?: 'person' | 'corporation';
+  roleOrSector?: string;
+  notes?: string;
+  externalUrl?: string;
+}
+
+export interface AssistantCalendarUpdate {
+  eventId: string;
+  matchTitle?: string;
+  action: 'update' | 'delete';
+  title?: string;
+  dateKey?: string;
+  startTime?: string;
+  endTime?: string;
+  location?: string;
+  notes?: string;
+}
+
+export interface AssistantReminderUpdate {
+  reminderId: string;
+  matchTitle?: string;
+  action: 'update' | 'complete' | 'delete';
+  title?: string;
+  notes?: string;
+  dueDate?: string;
+  dueTime?: string;
+  urgency?: ReminderUrgency;
+}
+
 export interface AssistantProcessResult {
   reply: string;
   citations: string[];
@@ -127,6 +177,11 @@ export interface AssistantProcessResult {
   links: AssistantExtractedLink[];
   entities: AssistantExtractedEntity[];
   entityRelations: AssistantExtractedRelation[];
+  globalTextReplacements: AssistantGlobalReplacement[];
+  briefUpdates: AssistantBriefUpdate[];
+  entityUpdates: AssistantEntityUpdate[];
+  calendarUpdates: AssistantCalendarUpdate[];
+  reminderUpdates: AssistantReminderUpdate[];
   fileSummary: string;
   fileCategory: KnowledgeCategory;
   fileExcerpt: string;
@@ -267,6 +322,89 @@ const GEMINI_RESPONSE_SCHEMA = {
         required: ['sourceName', 'targetName', 'relationLabel'],
       },
     },
+    globalTextReplacements: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          find: { type: Type.STRING },
+          replace: { type: Type.STRING },
+        },
+        required: ['find', 'replace'],
+      },
+    },
+    briefUpdates: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          briefId: { type: Type.STRING },
+          matchTitle: { type: Type.STRING },
+          action: { type: Type.STRING, enum: ['update', 'delete'] },
+          title: { type: Type.STRING },
+          summary: { type: Type.STRING },
+          category: {
+            type: Type.STRING,
+            enum: ['vip_access', 'perimeter', 'vendor', 'incident', 'briefing', 'general'],
+          },
+          pinned: { type: Type.BOOLEAN },
+          topicCluster: { type: Type.STRING },
+        },
+        required: ['action'],
+      },
+    },
+    entityUpdates: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          entityId: { type: Type.STRING },
+          matchName: { type: Type.STRING },
+          action: { type: Type.STRING, enum: ['update', 'delete'] },
+          name: { type: Type.STRING },
+          kind: { type: Type.STRING, enum: ['person', 'corporation'] },
+          roleOrSector: { type: Type.STRING },
+          notes: { type: Type.STRING },
+          externalUrl: { type: Type.STRING },
+        },
+        required: ['action'],
+      },
+    },
+    calendarUpdates: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          eventId: { type: Type.STRING },
+          matchTitle: { type: Type.STRING },
+          action: { type: Type.STRING, enum: ['update', 'delete'] },
+          title: { type: Type.STRING },
+          dateKey: { type: Type.STRING },
+          startTime: { type: Type.STRING },
+          endTime: { type: Type.STRING },
+          location: { type: Type.STRING },
+          notes: { type: Type.STRING },
+        },
+        required: ['action'],
+      },
+    },
+    reminderUpdates: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          reminderId: { type: Type.STRING },
+          matchTitle: { type: Type.STRING },
+          action: { type: Type.STRING, enum: ['update', 'complete', 'delete'] },
+          title: { type: Type.STRING },
+          notes: { type: Type.STRING },
+          dueDate: { type: Type.STRING },
+          dueTime: { type: Type.STRING },
+          urgency: { type: Type.STRING, enum: ['urgent', 'high', 'normal'] },
+        },
+        required: ['action'],
+      },
+    },
   },
   required: [
     'reply',
@@ -277,6 +415,11 @@ const GEMINI_RESPONSE_SCHEMA = {
     'links',
     'entities',
     'entityRelations',
+    'globalTextReplacements',
+    'briefUpdates',
+    'entityUpdates',
+    'calendarUpdates',
+    'reminderUpdates',
   ],
 };
 
@@ -301,16 +444,23 @@ function buildSystemPrompt(
     'Reply in the same language Gary used (English or Traditional Chinese).',
     '',
     'Rules:',
-    '1. If Gary is ASKING an enquiry (e.g. "what channel...", "who is...", "summarize everything on...", "what is on my schedule..."), synthesize a crisp, executive answer in `reply` using BOTH the Dreamed Topic Overviews and the verbatim Ground-Level Knowledge Base notes, list exact referenced item titles/entity names in `citations` (matching the titles in context so Gary can tap them), and leave `calendarProposals`, `reminderProposals`, `briefs`, `links`, `entities`, and `entityRelations` as empty arrays [].',
-    '2. If Gary is SHARING a note, update, instruction, or file:',
+    '1. If Gary is ASKING an enquiry (e.g. "what channel...", "who is...", "summarize everything on...", "what is on my schedule..."), synthesize a crisp, executive answer in `reply` using BOTH the Dreamed Topic Overviews and the verbatim Ground-Level Knowledge Base notes, list exact referenced item titles/entity names in `citations` (matching the titles in context so Gary can tap them), and leave all creation and update arrays empty [].',
+    '2. If Gary is MODIFYING, CORRECTING, RENAMING, RESCHEDULING, or DELETING existing records:',
+    '   - Use `globalTextReplacements` whenever Gary asks to replace/rename a name, spelling, term, or typo across all records (e.g. "change all Wilbur to Wilbut", "rename Gate C to Gate B everywhere"): output `[{"find":"Wilbur","replace":"Wilbut"}]`. Do NOT create new duplicate briefs/entities for a global rename!',
+    '   - Use `calendarUpdates` to update or delete existing diary/calendar events shown in context (copy the exact `id` from `[id:...]`, plus `matchTitle` as fallback, and only include fields that change: `title`, `dateKey`, `startTime`, `endTime`, `location`, `notes`, or `action: "delete"`).',
+    '   - Use `reminderUpdates` to edit, reschedule, complete (`action: "complete"`), or delete (`action: "delete"`) existing reminders shown in context (using `[id:...]` and `matchTitle`).',
+    '   - Use `briefUpdates` to revise (`action: "update"`) or delete (`action: "delete"`) existing Knowledge Base briefs shown in context (using `[id:...]` and `matchTitle`). When updating `summary`, keep crisp bullet points (`- ...`).',
+    '   - Use `entityUpdates` to fix/rename/update (`action: "update"`) or delete (`action: "delete"`) existing contacts/organizations shown in context (using `[id:...]` and `matchName`).',
+    '   - NEVER claim in `reply` that you updated a record unless you included the actual operation in `globalTextReplacements`, `calendarUpdates`, `reminderUpdates`, `briefUpdates`, or `entityUpdates`.',
+    '3. If Gary is SHARING a brand-new note, update, instruction, or file:',
     '   - Write a warm, concise 1–2 sentence executive confirmation in `reply` summarizing what you organized.',
-    '   - Extract any scheduled meeting/briefing/walkthrough/call into `calendarProposals` (dateKey YYYY-MM-DD resolving relative dates like "today"/"tomorrow" using the current local date, startTime HH:MM 24h, endTime HH:MM defaulting to +45m if unspecified, location, attendees, notes).',
-    '   - Extract any action item, follow-up, or reminder into `reminderProposals` (title, notes, dueDate YYYY-MM-DD, dueTime HH:MM if mentioned, urgency urgent|high|normal).',
-    '   - Cleanse operational facts, protocols, decisions, or reference memos into concise `briefs` for the Knowledge Base. Format every `brief.summary`, `entity.notes`, and `fileSummary` as crisp bullet points (one short point per line starting with "- ", 2–5 bullets max) for fast executive scanning. Include a clean `topicCluster` (e.g. "Gate B & VIP Screening") and 3–6 bilingual English/Chinese `semanticTags` on each brief. Do NOT create redundant briefs for trivial one-line reminders unless there is durable reference knowledge.',
+    '   - Extract any new scheduled meeting/briefing/walkthrough/call into `calendarProposals` (dateKey YYYY-MM-DD resolving relative dates like "today"/"tomorrow" using the current local date, startTime HH:MM 24h, endTime HH:MM defaulting to +45m if unspecified, location, attendees, notes).',
+    '   - Extract any new action item, follow-up, or reminder into `reminderProposals` (title, notes, dueDate YYYY-MM-DD, dueTime HH:MM if mentioned, urgency urgent|high|normal).',
+    '   - Cleanse operational facts, protocols, decisions, or reference memos into concise `briefs` for the Knowledge Base. Format every `brief.summary`, `entity.notes`, and `fileSummary` as crisp bullet points (one short point per line starting with "- ", 2–5 bullets max) for fast executive scanning. Include a clean `topicCluster` (e.g. "Gate B & VIP Screening") and 3–6 bilingual English/Chinese `semanticTags` on each brief. Do NOT create redundant briefs for trivial one-line reminders or edit commands.',
     '   - Extract distinct people and organizations into `entities` and explicit links between them into `entityRelations`.',
     '   - Extract any http/https URLs into `links`.',
     '   - If a file is attached, provide a clean bulleted `fileSummary` and `fileCategory`.',
-    '3. Never invent facts, times, or contacts not present in the message, file, or context.',
+    '4. Never invent facts, times, or contacts not present in the message, file, or context.',
   ];
 
   if (includeJsonSchemaText) {
@@ -327,7 +477,12 @@ function buildSystemPrompt(
       '  "briefs": [{"title":"string","summary":"- bullet 1\\n- bullet 2","category":"vip_access|perimeter|vendor|incident|briefing|general","pinned":false,"topicCluster":"string","semanticTags":["tag1","tag2"]}],',
       '  "links": [{"title":"string","url":"https://...","summary":"string","category":"general"}],',
       '  "entities": [{"name":"string","kind":"person|corporation","roleOrSector":"string","notes":"- bullet 1","externalUrl":""}],',
-      '  "entityRelations": [{"sourceName":"string","targetName":"string","relationLabel":"string","notes":"string"}]',
+      '  "entityRelations": [{"sourceName":"string","targetName":"string","relationLabel":"string","notes":"string"}],',
+      '  "globalTextReplacements": [{"find":"old text","replace":"new text"}],',
+      '  "briefUpdates": [{"briefId":"id from context","matchTitle":"existing title","action":"update|delete","title":"optional new title","summary":"optional new bulleted summary","category":"optional","pinned":false,"topicCluster":"optional"}],',
+      '  "entityUpdates": [{"entityId":"id from context","matchName":"existing name","action":"update|delete","name":"optional new name","kind":"person|corporation","roleOrSector":"optional","notes":"optional","externalUrl":"optional"}],',
+      '  "calendarUpdates": [{"eventId":"id from context","matchTitle":"existing title","action":"update|delete","title":"optional","dateKey":"YYYY-MM-DD","startTime":"HH:MM","endTime":"HH:MM","location":"optional","notes":"optional"}],',
+      '  "reminderUpdates": [{"reminderId":"id from context","matchTitle":"existing title","action":"update|complete|delete","title":"optional","notes":"optional","dueDate":"YYYY-MM-DD","dueTime":"HH:MM","urgency":"urgent|high|normal"}]',
       '}'
     );
   }
@@ -453,6 +608,123 @@ function normalizeParsedResult(
       (r) => r.sourceName.length >= 2 && r.targetName.length >= 2 && r.relationLabel.length >= 2
     );
 
+  const rawGlobalRepl = Array.isArray(raw.globalTextReplacements) ? raw.globalTextReplacements : [];
+  const globalTextReplacements: AssistantGlobalReplacement[] = rawGlobalRepl
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((r) => ({
+      find: String(r.find || '').trim().slice(0, 120),
+      replace: String(r.replace || '').trim().slice(0, 120),
+    }))
+    .filter((r) => r.find.length >= 2 && r.find !== r.replace);
+
+  const rawBriefUpd = Array.isArray(raw.briefUpdates) ? raw.briefUpdates : [];
+  const briefUpdates: AssistantBriefUpdate[] = rawBriefUpd
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((u) => ({
+      briefId: String(u.briefId || '').trim(),
+      matchTitle: String(u.matchTitle || '').trim() || undefined,
+      action: u.action === 'delete' ? ('delete' as const) : ('update' as const),
+      title: typeof u.title === 'string' && u.title.trim() ? u.title.trim().slice(0, 140) : undefined,
+      summary:
+        typeof u.summary === 'string' && u.summary.trim()
+          ? u.summary.trim().slice(0, 2400)
+          : undefined,
+      category:
+        typeof u.category === 'string' && VALID_CATEGORIES.has(u.category as KnowledgeCategory)
+          ? (u.category as KnowledgeCategory)
+          : undefined,
+      pinned: typeof u.pinned === 'boolean' ? u.pinned : undefined,
+      topicCluster:
+        typeof u.topicCluster === 'string' && u.topicCluster.trim()
+          ? u.topicCluster.trim().slice(0, 80)
+          : undefined,
+    }))
+    .filter((u) => Boolean(u.briefId || u.matchTitle));
+
+  const rawEntUpd = Array.isArray(raw.entityUpdates) ? raw.entityUpdates : [];
+  const entityUpdates: AssistantEntityUpdate[] = rawEntUpd
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((u) => ({
+      entityId: String(u.entityId || '').trim(),
+      matchName: String(u.matchName || '').trim() || undefined,
+      action: u.action === 'delete' ? ('delete' as const) : ('update' as const),
+      name: typeof u.name === 'string' && u.name.trim() ? u.name.trim().slice(0, 120) : undefined,
+      kind:
+        u.kind === 'person' || u.kind === 'corporation'
+          ? (u.kind as 'person' | 'corporation')
+          : undefined,
+      roleOrSector:
+        typeof u.roleOrSector === 'string' && u.roleOrSector.trim()
+          ? u.roleOrSector.trim().slice(0, 140)
+          : undefined,
+      notes:
+        typeof u.notes === 'string' && u.notes.trim() ? u.notes.trim().slice(0, 1200) : undefined,
+      externalUrl:
+        typeof u.externalUrl === 'string' && u.externalUrl.trim()
+          ? u.externalUrl.trim().slice(0, 500)
+          : undefined,
+    }))
+    .filter((u) => Boolean(u.entityId || u.matchName));
+
+  const rawCalUpd = Array.isArray(raw.calendarUpdates) ? raw.calendarUpdates : [];
+  const calendarUpdates: AssistantCalendarUpdate[] = rawCalUpd
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((u) => ({
+      eventId: String(u.eventId || '').trim(),
+      matchTitle: String(u.matchTitle || '').trim() || undefined,
+      action: u.action === 'delete' ? ('delete' as const) : ('update' as const),
+      title: typeof u.title === 'string' && u.title.trim() ? u.title.trim().slice(0, 140) : undefined,
+      dateKey:
+        typeof u.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(u.dateKey.trim())
+          ? u.dateKey.trim()
+          : undefined,
+      startTime:
+        typeof u.startTime === 'string' && /^\d{2}:\d{2}$/.test(u.startTime.trim())
+          ? u.startTime.trim()
+          : undefined,
+      endTime:
+        typeof u.endTime === 'string' && /^\d{2}:\d{2}$/.test(u.endTime.trim())
+          ? u.endTime.trim()
+          : undefined,
+      location:
+        typeof u.location === 'string' && u.location.trim()
+          ? u.location.trim().slice(0, 160)
+          : undefined,
+      notes:
+        typeof u.notes === 'string' && u.notes.trim() ? u.notes.trim().slice(0, 1200) : undefined,
+    }))
+    .filter((u) => Boolean(u.eventId || u.matchTitle));
+
+  const rawRemUpd = Array.isArray(raw.reminderUpdates) ? raw.reminderUpdates : [];
+  const reminderUpdates: AssistantReminderUpdate[] = rawRemUpd
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((u) => ({
+      reminderId: String(u.reminderId || '').trim(),
+      matchTitle: String(u.matchTitle || '').trim() || undefined,
+      action:
+        u.action === 'delete'
+          ? ('delete' as const)
+          : u.action === 'complete'
+            ? ('complete' as const)
+            : ('update' as const),
+      title: typeof u.title === 'string' && u.title.trim() ? u.title.trim().slice(0, 160) : undefined,
+      notes:
+        typeof u.notes === 'string' && u.notes.trim() ? u.notes.trim().slice(0, 1000) : undefined,
+      dueDate:
+        typeof u.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(u.dueDate.trim())
+          ? u.dueDate.trim()
+          : undefined,
+      dueTime:
+        typeof u.dueTime === 'string' && /^\d{2}:\d{2}$/.test(u.dueTime.trim())
+          ? u.dueTime.trim()
+          : undefined,
+      urgency:
+        u.urgency === 'urgent' || u.urgency === 'high' || u.urgency === 'normal'
+          ? (u.urgency as ReminderUrgency)
+          : undefined,
+    }))
+    .filter((u) => Boolean(u.reminderId || u.matchTitle));
+
   const citations = Array.isArray(raw.citations)
     ? raw.citations.map((c) => String(c || '').trim()).filter(Boolean)
     : [];
@@ -468,6 +740,11 @@ function normalizeParsedResult(
     links,
     entities,
     entityRelations,
+    globalTextReplacements,
+    briefUpdates,
+    entityUpdates,
+    calendarUpdates,
+    reminderUpdates,
     fileSummary: String(raw.fileSummary || '').trim().slice(0, 1000),
     fileCategory: normalizeCategory(String(raw.fileCategory || 'general')),
     fileExcerpt,
@@ -692,6 +969,35 @@ export async function processMessageInDemoMode(params: {
     fileExcerpt = (await file.text()).slice(0, 4000);
   }
 
+  // Handle explicit global rename/replace requests even in Demo Mode (e.g. "change all Wilbur to Wilbut")
+  const replaceMatch = text.match(
+    /(?:change|replace|rename|fix)\s+(?:all\s+|every\s+|the\s+name\s+(?:for\s+all\s+)?)?["']?([^"'\n]+?)["']?\s+(?:to|into|with)\s+["']?([^"'\n.!?]+?)["']?(?:\s+everywhere|\s+in all records)?[.!?]*$/i
+  );
+  if (replaceMatch) {
+    const find = replaceMatch[1].trim();
+    const replace = replaceMatch[2].trim();
+    if (find.length >= 2 && replace.length >= 2 && find !== replace) {
+      return {
+        reply: `Updated all occurrences of "${find}" to "${replace}" across your records.`,
+        citations: [],
+        calendarProposals: [],
+        reminderProposals: [],
+        briefs: [],
+        links: [],
+        entities: [],
+        entityRelations: [],
+        globalTextReplacements: [{ find, replace }],
+        briefUpdates: [],
+        entityUpdates: [],
+        calendarUpdates: [],
+        reminderUpdates: [],
+        fileSummary: '',
+        fileCategory: 'general',
+        fileExcerpt,
+      };
+    }
+  }
+
   if (text.endsWith('?') || /^(who|what|when|where)\b/i.test(text)) {
     const tokens = lower.split(/\W+/).filter((t) => t.length > 2);
     const score = (haystack: string) =>
@@ -726,6 +1032,11 @@ export async function processMessageInDemoMode(params: {
         links: [],
         entities: [],
         entityRelations: [],
+        globalTextReplacements: [],
+        briefUpdates: [],
+        entityUpdates: [],
+        calendarUpdates: [],
+        reminderUpdates: [],
         fileSummary: '',
         fileCategory: 'general',
         fileExcerpt,
@@ -741,6 +1052,11 @@ export async function processMessageInDemoMode(params: {
         links: [],
         entities: [],
         entityRelations: [],
+        globalTextReplacements: [],
+        briefUpdates: [],
+        entityUpdates: [],
+        calendarUpdates: [],
+        reminderUpdates: [],
         fileSummary: '',
         fileCategory: 'general',
         fileExcerpt,
@@ -756,6 +1072,11 @@ export async function processMessageInDemoMode(params: {
       links: [],
       entities: [],
       entityRelations: [],
+      globalTextReplacements: [],
+      briefUpdates: [],
+      entityUpdates: [],
+      calendarUpdates: [],
+      reminderUpdates: [],
       fileSummary: '',
       fileCategory: 'general',
       fileExcerpt,
@@ -821,6 +1142,11 @@ export async function processMessageInDemoMode(params: {
     links: [],
     entities: [],
     entityRelations: [],
+    globalTextReplacements: [],
+    briefUpdates: [],
+    entityUpdates: [],
+    calendarUpdates: [],
+    reminderUpdates: [],
     fileSummary: text || (file ? `Uploaded ${file.name} for safekeeping.` : ''),
     fileCategory: 'general',
     fileExcerpt,

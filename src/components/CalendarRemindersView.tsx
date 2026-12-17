@@ -3,8 +3,10 @@ import {
   Check,
   ExternalLink,
   MapPin,
+  Pencil,
   RefreshCw,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   formatFriendlyDate,
@@ -19,8 +21,11 @@ interface CalendarRemindersViewProps {
   isConnected: boolean;
   syncing: boolean;
   onRefreshSync: () => Promise<void>;
+  onUpdateCalendarEvent: (event: CalendarEvent) => Promise<void>;
+  onDeleteCalendarEvent: (eventId: string) => Promise<void>;
   onToggleReminder: (item: ReminderItem) => Promise<void>;
   onRescheduleReminder: (item: ReminderItem, dueDate: string, dueTime: string) => Promise<void>;
+  onUpdateReminder: (item: ReminderItem) => Promise<void>;
   onDeleteReminder: (item: ReminderItem) => Promise<void>;
 }
 
@@ -30,11 +35,52 @@ export function CalendarRemindersView({
   isConnected,
   syncing,
   onRefreshSync,
+  onUpdateCalendarEvent,
+  onDeleteCalendarEvent,
   onToggleReminder,
   onRescheduleReminder,
+  onUpdateReminder,
   onDeleteReminder,
 }: CalendarRemindersViewProps) {
   const [showCompleted, setShowCompleted] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [evTitle, setEvTitle] = useState('');
+  const [evDate, setEvDate] = useState('');
+  const [evStart, setEvStart] = useState('');
+  const [evEnd, setEvEnd] = useState('');
+  const [evLocation, setEvLocation] = useState('');
+  const [evDescription, setEvDescription] = useState('');
+  const [savingEvent, setSavingEvent] = useState(false);
+
+  function openEventEditor(ev: CalendarEvent) {
+    setEditingEventId(ev.id);
+    setEvTitle(ev.title);
+    setEvDate(ev.dateKey);
+    setEvStart(ev.isAllDay ? '' : ev.startTime);
+    setEvEnd(ev.isAllDay ? '' : ev.endTime);
+    setEvLocation(ev.location);
+    setEvDescription(ev.description);
+  }
+
+  async function saveEventEdit(ev: CalendarEvent) {
+    if (!evTitle.trim()) return;
+    setSavingEvent(true);
+    try {
+      await onUpdateCalendarEvent({
+        ...ev,
+        title: evTitle.trim(),
+        dateKey: evDate || ev.dateKey,
+        startTime: evStart.trim(),
+        endTime: evEnd.trim(),
+        isAllDay: !evStart.trim(),
+        location: evLocation.trim(),
+        description: evDescription.trim(),
+      });
+      setEditingEventId(null);
+    } finally {
+      setSavingEvent(false);
+    }
+  }
 
   const groupedEvents = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -118,55 +164,154 @@ export function CalendarRemindersView({
                     <span className="font-mono text-slate-400">{dateKey}</span>
                   </div>
                   <div className="divide-y divide-slate-100">
-                    {dayEvents.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="px-5 py-3.5 hover:bg-slate-50/70 transition-colors flex items-start justify-between gap-4"
-                      >
-                        <div className="flex items-start gap-4 min-w-0">
-                          <span className="w-24 shrink-0 text-xs font-mono tabular-nums text-slate-600 pt-0.5">
-                            {ev.isAllDay
-                              ? 'All day'
-                              : `${ev.startTime}${ev.endTime ? `–${ev.endTime}` : ''}`}
-                          </span>
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="text-sm font-medium text-slate-900">
-                                {ev.title}
-                              </p>
-                              {ev.addedByMes && (
-                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
-                                  Added by Mes
-                                </span>
+                    {dayEvents.map((ev) => {
+                      const isEditing = editingEventId === ev.id;
+                      return (
+                        <div
+                          key={ev.id}
+                          className="px-5 py-3.5 hover:bg-slate-50/70 transition-colors space-y-3"
+                        >
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="flex items-start gap-4 min-w-0">
+                              <span className="w-24 shrink-0 text-xs font-mono tabular-nums text-slate-600 pt-0.5">
+                                {ev.isAllDay
+                                  ? 'All day'
+                                  : `${ev.startTime}${ev.endTime ? `–${ev.endTime}` : ''}`}
+                              </span>
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="text-sm font-medium text-slate-900">
+                                    {ev.title}
+                                  </p>
+                                  {ev.addedByMes && (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                                      Added by Mes
+                                    </span>
+                                  )}
+                                </div>
+                                {ev.location && (
+                                  <p className="text-xs text-slate-500 flex items-center gap-1">
+                                    <MapPin className="w-3 h-3 shrink-0" />
+                                    <span>{ev.location}</span>
+                                  </p>
+                                )}
+                                {ev.attendees.length > 0 && (
+                                  <p className="text-xs text-slate-500 truncate">
+                                    {ev.attendees.join(', ')}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  isEditing ? setEditingEventId(null) : openEventEditor(ev)
+                                }
+                                title="Edit diary event"
+                                aria-label={`Edit ${ev.title}`}
+                                className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                                  isEditing
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'text-slate-400 hover:text-indigo-700 hover:bg-indigo-50'
+                                }`}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteCalendarEvent(ev.id)}
+                                title="Delete diary event"
+                                aria-label={`Delete ${ev.title}`}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                              {ev.htmlLink && (
+                                <a
+                                  href={ev.htmlLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Open in Google Calendar"
+                                  className="p-1.5 text-slate-400 hover:text-indigo-700 shrink-0"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
                               )}
                             </div>
-                            {ev.location && (
-                              <p className="text-xs text-slate-500 flex items-center gap-1">
-                                <MapPin className="w-3 h-3 shrink-0" />
-                                <span>{ev.location}</span>
-                              </p>
-                            )}
-                            {ev.attendees.length > 0 && (
-                              <p className="text-xs text-slate-500 truncate">
-                                {ev.attendees.join(', ')}
-                              </p>
-                            )}
                           </div>
-                        </div>
 
-                        {ev.htmlLink && (
-                          <a
-                            href={ev.htmlLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Open in Google Calendar"
-                            className="p-1.5 text-slate-400 hover:text-indigo-700 shrink-0"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        )}
-                      </div>
-                    ))}
+                          {isEditing && (
+                            <div className="mes-inset rounded-xl p-3.5 space-y-2.5 text-xs">
+                              <input
+                                type="text"
+                                value={evTitle}
+                                onChange={(e) => setEvTitle(e.target.value)}
+                                placeholder="Event title"
+                                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                              />
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <input
+                                  type="date"
+                                  value={evDate}
+                                  onChange={(e) => setEvDate(e.target.value)}
+                                  aria-label="Event date"
+                                  className="px-2.5 py-1.5 font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                                />
+                                <input
+                                  type="time"
+                                  value={evStart}
+                                  onChange={(e) => setEvStart(e.target.value)}
+                                  aria-label="Start time"
+                                  className="px-2.5 py-1.5 font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                                />
+                                <input
+                                  type="time"
+                                  value={evEnd}
+                                  onChange={(e) => setEvEnd(e.target.value)}
+                                  aria-label="End time"
+                                  className="px-2.5 py-1.5 font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                                />
+                              </div>
+                              <input
+                                type="text"
+                                value={evLocation}
+                                onChange={(e) => setEvLocation(e.target.value)}
+                                placeholder="Location (optional)"
+                                className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                              />
+                              <textarea
+                                rows={2}
+                                value={evDescription}
+                                onChange={(e) => setEvDescription(e.target.value)}
+                                placeholder="Notes / description"
+                                className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500 resize-none"
+                              />
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingEventId(null)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/70 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>Cancel</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingEvent || !evTitle.trim()}
+                                  onClick={() => void saveEventEdit(ev)}
+                                  className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer disabled:opacity-50"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>{savingEvent ? 'Saving...' : 'Save Changes'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               ))}
@@ -204,6 +349,7 @@ export function CalendarRemindersView({
                   showDelete
                   onToggle={onToggleReminder}
                   onReschedule={onRescheduleReminder}
+                  onUpdateDetails={onUpdateReminder}
                   onDelete={onDeleteReminder}
                 />
               ))}

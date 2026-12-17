@@ -662,8 +662,18 @@ export function DeskView({
 
                       {(msg.savedFileName ||
                         (msg.savedBriefTitles && msg.savedBriefTitles.length > 0) ||
-                        (msg.savedEntityNames && msg.savedEntityNames.length > 0)) && (
+                        (msg.savedEntityNames && msg.savedEntityNames.length > 0) ||
+                        (msg.appliedChanges && msg.appliedChanges.length > 0)) && (
                         <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+                          {msg.appliedChanges?.map((change, idx) => (
+                            <span
+                              key={`${change}_${idx}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium"
+                            >
+                              <Check className="w-3 h-3 shrink-0" />
+                              <span>{change}</span>
+                            </span>
+                          ))}
                           {msg.savedFileName && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
                               <FileText className="w-3 h-3" />

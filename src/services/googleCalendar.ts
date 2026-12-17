@@ -176,3 +176,77 @@ export async function createGoogleCalendarEvent(
   }
   return mapped;
 }
+
+export async function updateGoogleCalendarEvent(
+  accessToken: string,
+  event: CalendarEvent
+): Promise<CalendarEvent> {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const hasStartTime = !event.isAllDay && /^\d{2}:\d{2}$/.test(event.startTime);
+
+  let startObj: { dateTime?: string; date?: string; timeZone?: string };
+  let endObj: { dateTime?: string; date?: string; timeZone?: string };
+
+  if (hasStartTime) {
+    const startIso = buildIsoWithLocalOffset(event.dateKey, event.startTime);
+    let endIso: string;
+    if (/^\d{2}:\d{2}$/.test(event.endTime) && event.endTime > event.startTime) {
+      endIso = buildIsoWithLocalOffset(event.dateKey, event.endTime);
+    } else {
+      const startDate = new Date(startIso);
+      startDate.setMinutes(startDate.getMinutes() + 45);
+      endIso = startDate.toISOString();
+    }
+    startObj = { dateTime: startIso, timeZone };
+    endObj = { dateTime: endIso, timeZone };
+  } else {
+    const nextDay = new Date(`${event.dateKey}T12:00:00`);
+    nextDay.setDate(nextDay.getDate() + 1);
+    startObj = { date: event.dateKey };
+    endObj = { date: formatLocalDateKey(nextDay) };
+  }
+
+  const body = {
+    summary: event.title.trim(),
+    location: event.location.trim(),
+    description: event.description.trim(),
+    start: startObj,
+    end: endObj,
+  };
+
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(event.id)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    }
+  );
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Could not update Calendar event (HTTP ${res.status}). ${errText.slice(0, 160)}`);
+  }
+
+  const updated = (await res.json()) as GCalRawEvent;
+  return mapRawEvent(updated) || event;
+}
+
+export async function deleteGoogleCalendarEvent(
+  accessToken: string,
+  eventId: string
+): Promise<void> {
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok && res.status !== 404 && res.status !== 410) {
+    throw new Error(`Could not delete Calendar event (HTTP ${res.status}).`);
+  }
+}

@@ -1,6 +1,11 @@
 import { useState } from 'react';
-import { CalendarDays, Check, Trash2, X } from 'lucide-react';
-import { formatFriendlyDate, todayDateKey, type ReminderItem } from '../types/mes';
+import { CalendarDays, Check, Pencil, Trash2, X } from 'lucide-react';
+import {
+  formatFriendlyDate,
+  todayDateKey,
+  type ReminderItem,
+  type ReminderUrgency,
+} from '../types/mes';
 
 interface ReminderRowProps {
   reminder: ReminderItem;
@@ -8,6 +13,7 @@ interface ReminderRowProps {
   showDelete?: boolean;
   onToggle: (item: ReminderItem) => Promise<void>;
   onReschedule: (item: ReminderItem, dueDate: string, dueTime: string) => Promise<void>;
+  onUpdateDetails?: (item: ReminderItem) => Promise<void>;
   onDelete?: (item: ReminderItem) => Promise<void>;
 }
 
@@ -24,14 +30,21 @@ export function ReminderRow({
   showDelete = false,
   onToggle,
   onReschedule,
+  onUpdateDetails,
   onDelete,
 }: ReminderRowProps) {
   const [editingDate, setEditingDate] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(reminder.title);
+  const [draftNotes, setDraftNotes] = useState(reminder.notes);
+  const [draftUrgency, setDraftUrgency] = useState<ReminderUrgency>(reminder.urgency);
   const [draftDate, setDraftDate] = useState(reminder.dueDate || todayDateKey(0));
   const [draftTime, setDraftTime] = useState(reminder.dueTime || '');
   const [saving, setSaving] = useState(false);
 
   function openEditor() {
+    setDraftTitle(reminder.title);
+    setDraftNotes(reminder.notes);
+    setDraftUrgency(reminder.urgency);
     setDraftDate(reminder.dueDate || todayDateKey(0));
     setDraftTime(reminder.dueTime || '');
     setEditingDate(true);
@@ -40,7 +53,18 @@ export function ReminderRow({
   async function applyDate(nextDate: string, nextTime: string) {
     setSaving(true);
     try {
-      await onReschedule(reminder, nextDate, nextTime);
+      if (onUpdateDetails) {
+        await onUpdateDetails({
+          ...reminder,
+          title: draftTitle.trim() || reminder.title,
+          notes: draftNotes.trim(),
+          urgency: draftUrgency,
+          dueDate: nextDate.trim(),
+          dueTime: nextTime.trim(),
+        });
+      } else {
+        await onReschedule(reminder, nextDate, nextTime);
+      }
       setEditingDate(false);
     } finally {
       setSaving(false);
@@ -103,8 +127,8 @@ export function ReminderRow({
                 : 'text-slate-600 hover:text-slate-900 bg-slate-100 border-slate-200/90 hover:bg-slate-200/70'
             }`}
           >
-            <CalendarDays className="w-3 h-3" />
-            <span>{editingDate ? 'Close' : 'Date'}</span>
+            <Pencil className="w-3 h-3" />
+            <span>{editingDate ? 'Close' : 'Edit'}</span>
           </button>
 
           {showDelete && onDelete && (
@@ -121,9 +145,40 @@ export function ReminderRow({
         </div>
       </div>
 
-      {/* Inline Date & Time Amendment Bar */}
+      {/* Inline Edit & Reschedule Bar */}
       {editingDate && (
         <div className="ml-8 mes-inset rounded-xl p-3 space-y-2.5">
+          {onUpdateDetails && (
+            <div className="space-y-2">
+              <input
+                type="text"
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                placeholder="Reminder title"
+                className="w-full px-2.5 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={draftNotes}
+                  onChange={(e) => setDraftNotes(e.target.value)}
+                  placeholder="Notes (optional)"
+                  className="flex-1 min-w-[140px] px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                />
+                <select
+                  value={draftUrgency}
+                  onChange={(e) => setDraftUrgency(e.target.value as ReminderUrgency)}
+                  aria-label="Reminder urgency"
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="normal">Normal</option>
+                  <option value="high">Priority</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </div>
+            </div>
+          )}
+
           {/* 1-Tap Quick Presets */}
           <div className="flex flex-wrap items-center gap-1.5">
             {QUICK_DATES.map((preset) => {

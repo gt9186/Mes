@@ -313,7 +313,10 @@ function MesWorkspace() {
             focusTarget={kbFocusTarget}
             onClearFocusTarget={() => setKbFocusTarget(null)}
             onToggleBriefPin={mes.toggleBriefPin}
+            onUpdateBrief={mes.updateBrief}
             onDeleteBrief={mes.deleteBrief}
+            onUpdateEntity={mes.updateEntity}
+            onDeleteEntity={mes.deleteEntity}
             onStartDream={mes.startDream}
             onApplyDream={mes.applyDream}
             onDismissDream={mes.dismissDream}
@@ -330,8 +333,11 @@ function MesWorkspace() {
             isConnected={mes.isConnected}
             syncing={mes.syncing}
             onRefreshSync={mes.refreshSync}
+            onUpdateCalendarEvent={mes.updateCalendarEvent}
+            onDeleteCalendarEvent={mes.deleteCalendarEvent}
             onToggleReminder={mes.toggleReminder}
             onRescheduleReminder={mes.rescheduleReminder}
+            onUpdateReminder={mes.updateReminderDetails}
             onDeleteReminder={mes.removeReminder}
           />
         )}

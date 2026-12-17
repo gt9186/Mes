@@ -135,6 +135,7 @@ export interface ChatMessage {
   savedBriefTitles?: string[];
   savedEntityNames?: string[];
   savedFileName?: string;
+  appliedChanges?: string[];
   citations?: string[];
 }
 

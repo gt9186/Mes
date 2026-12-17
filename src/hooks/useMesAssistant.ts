@@ -23,8 +23,11 @@ import {
 } from '../services/googleAuth';
 import {
   createGoogleCalendarEvent,
+  deleteGoogleCalendarEvent,
   listUpcomingCalendarEvents,
+  updateGoogleCalendarEvent,
 } from '../services/googleCalendar';
+import { applyAssistantModifications } from '../services/recordEditor';
 import {
   downloadFileFromDriveVault,
   fetchLatestKnowledgeBaseFromDrive,
@@ -437,9 +440,13 @@ export function useMesAssistant() {
   }, [isConnected, store, events, reminders]);
 
   const persistKbToDrive = useCallback(
-    async (nextStore: KnowledgeBaseStore, tokenOverride?: string): Promise<boolean> => {
+    async (
+      nextStore: KnowledgeBaseStore,
+      tokenOverride?: string,
+      skipLocalMerge = false
+    ): Promise<boolean> => {
       // Merge against any newer localStorage snapshot written by another Chrome tab before saving
-      const latestShared = readCachedWorkspace();
+      const latestShared = skipLocalMerge ? null : readCachedWorkspace();
       const safeStore =
         latestShared && latestShared.store.updatedAt > store.updatedAt
           ? mergeKnowledgeBases(latestShared.store, nextStore)
@@ -1030,7 +1037,90 @@ export function useMesAssistant() {
 
         const replyTime = new Date().toISOString();
 
-        let nextBriefs = [...baseStore.briefs];
+        // 1. Apply any explicit modifications (global rename/replace, brief/entity/calendar/reminder updates or deletes)
+        const modResult = applyAssistantModifications({
+          store: baseStore,
+          events,
+          reminders,
+          globalTextReplacements: result.globalTextReplacements,
+          briefUpdates: result.briefUpdates,
+          entityUpdates: result.entityUpdates,
+          calendarUpdates: result.calendarUpdates,
+          reminderUpdates: result.reminderUpdates,
+        });
+
+        let syncedEvents = modResult.events;
+        let syncedReminders = modResult.reminders;
+        const syncWarnings: string[] = [];
+
+        if (
+          modResult.calendarEventsToPatch.length > 0 ||
+          modResult.calendarEventIdsToDelete.length > 0
+        ) {
+          setEvents(syncedEvents);
+          if (activeToken) {
+            for (const ev of modResult.calendarEventsToPatch) {
+              try {
+                const updated = await updateGoogleCalendarEvent(activeToken, ev);
+                syncedEvents = syncedEvents.map((e) => (e.id === updated.id ? updated : e));
+              } catch (err) {
+                syncWarnings.push(
+                  err instanceof Error ? err.message : `Could not update calendar event "${ev.title}".`
+                );
+              }
+            }
+            for (const evId of modResult.calendarEventIdsToDelete) {
+              try {
+                await deleteGoogleCalendarEvent(activeToken, evId);
+              } catch (err) {
+                syncWarnings.push(
+                  err instanceof Error ? err.message : 'Could not delete calendar event.'
+                );
+              }
+            }
+            setEvents(syncedEvents);
+          }
+        }
+
+        if (
+          modResult.remindersToPatch.length > 0 ||
+          modResult.reminderIdsToDelete.length > 0
+        ) {
+          setReminders(syncedReminders);
+          if (activeToken) {
+            for (const rem of modResult.remindersToPatch) {
+              if (rem.source !== 'google_tasks') continue;
+              try {
+                const updated = await updateGoogleReminder(activeToken, rem);
+                syncedReminders = syncedReminders.map((r) => (r.id === updated.id ? updated : r));
+              } catch (err) {
+                syncWarnings.push(
+                  err instanceof Error ? err.message : `Could not update reminder "${rem.title}".`
+                );
+              }
+            }
+            for (const remId of modResult.reminderIdsToDelete) {
+              const orig = reminders.find((r) => r.id === remId);
+              if (orig && orig.source !== 'google_tasks') continue;
+              try {
+                await deleteGoogleReminder(activeToken, remId);
+              } catch (err) {
+                syncWarnings.push(
+                  err instanceof Error ? err.message : 'Could not delete reminder.'
+                );
+              }
+            }
+            setReminders(syncedReminders);
+          }
+        }
+
+        if (syncWarnings.length > 0) {
+          setSyncError(syncWarnings.join(' '));
+        }
+
+        const workingStore = modResult.store;
+
+        let nextBriefs = [...workingStore.briefs];
         const savedBriefTitles: string[] = [];
         for (const b of result.briefs) {
           nextBriefs = [
@@ -1050,7 +1140,7 @@ export function useMesAssistant() {
           savedBriefTitles.push(b.title);
         }
 
-        let nextFiles = [...baseStore.keptFiles];
+        let nextFiles = [...workingStore.keptFiles];
         let savedFileName = '';
         if (file) {
           const keptId = makeId('file');
@@ -1101,7 +1191,7 @@ export function useMesAssistant() {
           ];
         }
 
-        let nextEntities = [...baseStore.entities];
+        let nextEntities = [...workingStore.entities];
         const savedEntityNames: string[] = [];
         for (const e of result.entities) {
           const res = upsertEntityInList(nextEntities, e, replyTime);
@@ -1109,7 +1199,7 @@ export function useMesAssistant() {
           if (res.entity) savedEntityNames.push(res.entity.name);
         }
 
-        let nextRelations = [...baseStore.entityRelations];
+        let nextRelations = [...workingStore.entityRelations];
         for (const rel of result.entityRelations) {
           const srcRes = upsertEntityInList(
             nextEntities,
@@ -1160,21 +1250,27 @@ export function useMesAssistant() {
           savedBriefTitles: savedBriefTitles.length > 0 ? savedBriefTitles : undefined,
           savedEntityNames: savedEntityNames.length > 0 ? savedEntityNames : undefined,
           savedFileName: savedFileName || undefined,
+          appliedChanges:
+            modResult.appliedChanges.length > 0 ? modResult.appliedChanges : undefined,
           citations: result.citations.length > 0 ? result.citations : undefined,
         };
 
         const nextStore: KnowledgeBaseStore = {
-          ...baseStore,
+          ...workingStore,
           updatedAt: replyTime,
           briefs: nextBriefs,
           keptFiles: nextFiles,
           entities: nextEntities,
           entityRelations: nextRelations,
-          messages: [...baseStore.messages, userMsg, mesMsg].slice(-20),
+          messages: [...workingStore.messages, userMsg, mesMsg].slice(-20),
         };
 
         setStore(nextStore);
-        await persistKbToDrive(nextStore, activeToken || undefined);
+        await persistKbToDrive(
+          nextStore,
+          activeToken || undefined,
+          modResult.appliedChanges.length > 0 || modResult.hadDeletions
+        );
         return true;
       } catch (err) {
         const errMsg =
@@ -1488,9 +1584,173 @@ export function useMesAssistant() {
         briefs: store.briefs.filter((b) => b.id !== briefId),
       };
       setStore(nextStore);
-      await persistKbToDrive(nextStore);
+      await persistKbToDrive(nextStore, undefined, true);
     },
     [persistKbToDrive, store]
+  );
+
+  const updateBrief = useCallback(
+    async (
+      briefId: string,
+      patch: {
+        title: string;
+        summary: string;
+        category: KnowledgeBaseStore['briefs'][number]['category'];
+        topicCluster?: string;
+      }
+    ) => {
+      const nextStore: KnowledgeBaseStore = {
+        ...store,
+        updatedAt: new Date().toISOString(),
+        briefs: store.briefs.map((b) =>
+          b.id === briefId
+            ? {
+                ...b,
+                title: patch.title.trim() || b.title,
+                summary: patch.summary.trim() || b.summary,
+                category: patch.category,
+                topicCluster: patch.topicCluster?.trim() || undefined,
+              }
+            : b
+        ),
+      };
+      setStore(nextStore);
+      await persistKbToDrive(nextStore, undefined, true);
+    },
+    [persistKbToDrive, store]
+  );
+
+  const updateEntity = useCallback(
+    async (
+      entityId: string,
+      patch: {
+        name: string;
+        kind: EntityItem['kind'];
+        roleOrSector: string;
+        notes: string;
+        externalUrl: string;
+      }
+    ) => {
+      const nextStore: KnowledgeBaseStore = {
+        ...store,
+        updatedAt: new Date().toISOString(),
+        entities: store.entities.map((e) =>
+          e.id === entityId
+            ? {
+                ...e,
+                name: patch.name.trim() || e.name,
+                kind: patch.kind,
+                roleOrSector: patch.roleOrSector.trim(),
+                notes: patch.notes.trim(),
+                externalUrl: safeHttpUrl(patch.externalUrl),
+              }
+            : e
+        ),
+      };
+      setStore(nextStore);
+      await persistKbToDrive(nextStore, undefined, true);
+    },
+    [persistKbToDrive, store]
+  );
+
+  const deleteEntity = useCallback(
+    async (entityId: string) => {
+      const nextStore: KnowledgeBaseStore = {
+        ...store,
+        updatedAt: new Date().toISOString(),
+        entities: store.entities.filter((e) => e.id !== entityId),
+        entityRelations: store.entityRelations.filter(
+          (r) => r.sourceId !== entityId && r.targetId !== entityId
+        ),
+        briefs: store.briefs.map((b) =>
+          b.linkedEntityIds
+            ? { ...b, linkedEntityIds: b.linkedEntityIds.filter((id) => id !== entityId) }
+            : b
+        ),
+      };
+      setStore(nextStore);
+      await persistKbToDrive(nextStore, undefined, true);
+    },
+    [persistKbToDrive, store]
+  );
+
+  const updateCalendarEvent = useCallback(
+    async (updatedEvent: CalendarEvent) => {
+      const previous = events.find((e) => e.id === updatedEvent.id);
+      setEvents((prev) => prev.map((e) => (e.id === updatedEvent.id ? updatedEvent : e)));
+      if (!googleClientId.trim()) return;
+      const activeToken = await ensureFreshAccessToken();
+      if (!activeToken) {
+        if (previous) setEvents((prev) => prev.map((e) => (e.id === previous.id ? previous : e)));
+        return;
+      }
+      try {
+        const synced = await updateGoogleCalendarEvent(activeToken, updatedEvent);
+        setEvents((prev) => prev.map((e) => (e.id === synced.id ? synced : e)));
+      } catch (err) {
+        if (isAuthExpiredError(err)) {
+          markSessionExpired();
+        } else {
+          setSyncError(
+            err instanceof Error ? err.message : 'Could not update Google Calendar event.'
+          );
+        }
+        if (previous) setEvents((prev) => prev.map((e) => (e.id === previous.id ? previous : e)));
+      }
+    },
+    [ensureFreshAccessToken, events, googleClientId, markSessionExpired]
+  );
+
+  const deleteCalendarEvent = useCallback(
+    async (eventId: string) => {
+      const previous = events.find((e) => e.id === eventId);
+      setEvents((prev) => prev.filter((e) => e.id !== eventId));
+      if (!googleClientId.trim()) return;
+      const activeToken = await ensureFreshAccessToken();
+      if (!activeToken) {
+        if (previous) setEvents((prev) => [...prev, previous]);
+        return;
+      }
+      try {
+        await deleteGoogleCalendarEvent(activeToken, eventId);
+      } catch (err) {
+        if (isAuthExpiredError(err)) {
+          markSessionExpired();
+        } else {
+          setSyncError(
+            err instanceof Error ? err.message : 'Could not delete Google Calendar event.'
+          );
+        }
+        if (previous) setEvents((prev) => [...prev, previous]);
+      }
+    },
+    [ensureFreshAccessToken, events, googleClientId, markSessionExpired]
+  );
+
+  const updateReminderDetails = useCallback(
+    async (updated: ReminderItem) => {
+      const previous = reminders.find((r) => r.id === updated.id);
+      setReminders((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      if (updated.source === 'google_tasks') {
+        const activeToken = await ensureFreshAccessToken();
+        if (!activeToken) {
+          if (previous) setReminders((prev) => prev.map((r) => (r.id === previous.id ? previous : r)));
+          return;
+        }
+        try {
+          const synced = await updateGoogleReminder(activeToken, updated);
+          setReminders((prev) => prev.map((r) => (r.id === synced.id ? synced : r)));
+        } catch (err) {
+          if (isAuthExpiredError(err)) {
+            markSessionExpired();
+          } else {
+            setSyncError(err instanceof Error ? err.message : 'Could not update reminder.');
+          }
+          if (previous) setReminders((prev) => prev.map((r) => (r.id === previous.id ? previous : r)));
+        }
+      }
+    },
+    [ensureFreshAccessToken, markSessionExpired, reminders]
   );
 
   const startDream = useCallback(async () => {
@@ -1714,9 +1974,15 @@ export function useMesAssistant() {
     dismissReminderProposal,
     toggleReminder,
     rescheduleReminder,
+    updateReminderDetails,
     removeReminder,
+    updateCalendarEvent,
+    deleteCalendarEvent,
     toggleBriefPin,
+    updateBrief,
     deleteBrief,
+    updateEntity,
+    deleteEntity,
     startDream,
     applyDream,
     dismissDream,

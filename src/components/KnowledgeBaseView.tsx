@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  Check,
   ChevronDown,
   ChevronRight,
   Download,
@@ -12,6 +13,7 @@ import {
   Layers,
   Link2,
   Loader2,
+  Pencil,
   Pin,
   RotateCcw,
   Search,
@@ -55,7 +57,27 @@ interface KnowledgeBaseViewProps {
   focusTarget: { query?: string; entityId?: string } | null;
   onClearFocusTarget: () => void;
   onToggleBriefPin: (briefId: string) => Promise<void>;
+  onUpdateBrief: (
+    briefId: string,
+    patch: {
+      title: string;
+      summary: string;
+      category: KnowledgeCategory;
+      topicCluster?: string;
+    }
+  ) => Promise<void>;
   onDeleteBrief: (briefId: string) => Promise<void>;
+  onUpdateEntity: (
+    entityId: string,
+    patch: {
+      name: string;
+      kind: EntityItem['kind'];
+      roleOrSector: string;
+      notes: string;
+      externalUrl: string;
+    }
+  ) => Promise<void>;
+  onDeleteEntity: (entityId: string) => Promise<void>;
   onStartDream: () => Promise<void>;
   onApplyDream: () => Promise<void>;
   onDismissDream: () => void;
@@ -183,7 +205,10 @@ export function KnowledgeBaseView({
   focusTarget,
   onClearFocusTarget,
   onToggleBriefPin,
+  onUpdateBrief,
   onDeleteBrief,
+  onUpdateEntity,
+  onDeleteEntity,
   onStartDream,
   onApplyDream,
   onDismissDream,
@@ -200,6 +225,36 @@ export function KnowledgeBaseView({
   const [busyFileId, setBusyFileId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
+  const [editingBriefId, setEditingBriefId] = useState<string | null>(null);
+  const [briefTitleDraft, setBriefTitleDraft] = useState('');
+  const [briefSummaryDraft, setBriefSummaryDraft] = useState('');
+  const [briefCatDraft, setBriefCatDraft] = useState<KnowledgeCategory>('general');
+  const [briefTopicDraft, setBriefTopicDraft] = useState('');
+  const [savingBrief, setSavingBrief] = useState(false);
+
+  function startEditBrief(b: KnowledgeBrief) {
+    setEditingBriefId(b.id);
+    setBriefTitleDraft(b.title);
+    setBriefSummaryDraft(b.summary);
+    setBriefCatDraft(b.category);
+    setBriefTopicDraft(b.topicCluster || '');
+  }
+
+  async function handleSaveBrief(briefId: string) {
+    if (!briefTitleDraft.trim() || !briefSummaryDraft.trim()) return;
+    setSavingBrief(true);
+    try {
+      await onUpdateBrief(briefId, {
+        title: briefTitleDraft.trim(),
+        summary: briefSummaryDraft.trim(),
+        category: briefCatDraft,
+        topicCluster: briefTopicDraft.trim() || undefined,
+      });
+      setEditingBriefId(null);
+    } finally {
+      setSavingBrief(false);
+    }
+  }
 
   const insightsDismissed = Boolean(
     dreamInsightsDismissedAt &&
@@ -699,6 +754,23 @@ export function KnowledgeBaseView({
                                     <div className="flex items-center gap-1 shrink-0">
                                       <button
                                         type="button"
+                                        onClick={() =>
+                                          editingBriefId === brief.id
+                                            ? setEditingBriefId(null)
+                                            : startEditBrief(brief)
+                                        }
+                                        title="Edit brief"
+                                        aria-label={`Edit ${brief.title}`}
+                                        className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                                          editingBriefId === brief.id
+                                            ? 'bg-indigo-600 text-white'
+                                            : 'text-slate-400 hover:text-indigo-700 hover:bg-indigo-50'
+                                        }`}
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
                                         onClick={() => void onToggleBriefPin(brief.id)}
                                         title={brief.pinned ? 'Unpin brief' : 'Pin brief'}
                                         className={`p-1.5 rounded-lg hover:bg-slate-200/60 cursor-pointer ${
@@ -720,10 +792,77 @@ export function KnowledgeBaseView({
                                     </div>
                                   </div>
 
-                                  <h3 className="text-base font-semibold text-slate-900">
-                                    {brief.title}
-                                  </h3>
-                                  <BulletNotes text={brief.summary} accent="emerald" />
+                                  {editingBriefId === brief.id ? (
+                                    <div className="space-y-2.5 pt-1 text-xs">
+                                      <input
+                                        type="text"
+                                        value={briefTitleDraft}
+                                        onChange={(e) => setBriefTitleDraft(e.target.value)}
+                                        placeholder="Brief title"
+                                        className="w-full px-3 py-2 text-sm font-medium bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                                      />
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                        <select
+                                          value={briefCatDraft}
+                                          onChange={(e) =>
+                                            setBriefCatDraft(e.target.value as KnowledgeCategory)
+                                          }
+                                          aria-label="Brief category"
+                                          className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                                        >
+                                          <option value="vip_access">VIP &amp; Access</option>
+                                          <option value="perimeter">Perimeter</option>
+                                          <option value="vendor">Vendor / Freight</option>
+                                          <option value="incident">Incident / Risk</option>
+                                          <option value="briefing">Briefing</option>
+                                          <option value="general">General</option>
+                                        </select>
+                                        <input
+                                          type="text"
+                                          value={briefTopicDraft}
+                                          onChange={(e) => setBriefTopicDraft(e.target.value)}
+                                          placeholder="Topic hub (optional)"
+                                          className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                                        />
+                                      </div>
+                                      <textarea
+                                        rows={4}
+                                        value={briefSummaryDraft}
+                                        onChange={(e) => setBriefSummaryDraft(e.target.value)}
+                                        placeholder="- Bullet point 1"
+                                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500 resize-y"
+                                      />
+                                      <div className="flex items-center justify-end gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingBriefId(null)}
+                                          className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/70 cursor-pointer"
+                                        >
+                                          Cancel
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={
+                                            savingBrief ||
+                                            !briefTitleDraft.trim() ||
+                                            !briefSummaryDraft.trim()
+                                          }
+                                          onClick={() => void handleSaveBrief(brief.id)}
+                                          className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer disabled:opacity-50"
+                                        >
+                                          <Check className="w-3.5 h-3.5" />
+                                          <span>{savingBrief ? 'Saving...' : 'Save Brief'}</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <h3 className="text-base font-semibold text-slate-900">
+                                        {brief.title}
+                                      </h3>
+                                      <BulletNotes text={brief.summary} accent="emerald" />
+                                    </>
+                                  )}
                                 </div>
 
                                 <div className="pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1055,6 +1194,8 @@ export function KnowledgeBaseView({
         onClose={() => setSelectedEntityId(null)}
         onSelectEntity={(id) => setSelectedEntityId(id)}
         onPreviewFile={handlePreviewFile}
+        onUpdateEntity={onUpdateEntity}
+        onDeleteEntity={onDeleteEntity}
       />
 
       {/* Dream Report Preview Modal */}

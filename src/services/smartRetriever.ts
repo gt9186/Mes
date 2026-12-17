@@ -183,19 +183,19 @@ export function buildSmartRetrievedContext(params: {
       : store.keptFiles.slice(0, 20);
 
   const upcomingEvents = events
-    .slice(0, 18)
+    .slice(0, 24)
     .map(
       (e) =>
-        `- ${e.dateKey} ${e.isAllDay ? 'All day' : `${e.startTime}-${e.endTime}`}: ${e.title}${e.location ? ` (${e.location})` : ''}`
+        `- [id:${e.id}] ${e.dateKey} ${e.isAllDay ? 'All day' : `${e.startTime}-${e.endTime}`}: ${e.title}${e.location ? ` (${e.location})` : ''}`
     )
     .join('\n');
 
   const openReminders = reminders
     .filter((r) => r.status !== 'completed')
-    .slice(0, 20)
+    .slice(0, 25)
     .map(
       (r) =>
-        `- [${r.urgency}] ${r.title}${r.dueDate ? ` (due ${r.dueDate}${r.dueTime ? ` ${r.dueTime}` : ''})` : ''}`
+        `- [id:${r.id}] [${r.urgency}] ${r.title}${r.dueDate ? ` (due ${r.dueDate}${r.dueTime ? ` ${r.dueTime}` : ''})` : ''}`
     )
     .join('\n');
 
@@ -216,14 +216,14 @@ export function buildSmartRetrievedContext(params: {
       ]
         .filter(Boolean)
         .join(' · ');
-      return `- [${meta}] ${b.title}: ${b.summary.slice(0, 420)}`;
+      return `- [id:${b.id}] [${meta}] ${b.title}: ${b.summary.slice(0, 420)}`;
     })
     .join('\n');
 
   const entityLines = selectedEntities
     .map((e) => {
       const aliasStr = e.aliases?.length ? ` (aka ${e.aliases.join(', ')})` : '';
-      return `- ${e.name}${aliasStr} (${e.kind}${e.roleOrSector ? `, ${e.roleOrSector}` : ''}): ${e.notes.slice(0, 240)}`;
+      return `- [id:${e.id}] ${e.name}${aliasStr} (${e.kind}${e.roleOrSector ? `, ${e.roleOrSector}` : ''}): ${e.notes.slice(0, 240)}`;
     })
     .join('\n');
 
