@@ -542,15 +542,9 @@ export function DeskView({
             <textarea
               rows={3}
               value={input}
+              enterKeyHint="enter"
               disabled={disabledByAuthGate || sending}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (disabledByAuthGate) return;
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void handleSubmit(e);
-                }
-              }}
               placeholder={
                 disabledByAuthGate
                   ? 'Sign in with Google to continue...'
