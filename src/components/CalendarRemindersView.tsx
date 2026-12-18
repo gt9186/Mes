@@ -50,6 +50,7 @@ export function CalendarRemindersView({
   const [evDate, setEvDate] = useState('');
   const [evStart, setEvStart] = useState('');
   const [evEnd, setEvEnd] = useState('');
+  const [evAllDay, setEvAllDay] = useState(false);
   const [evLocation, setEvLocation] = useState('');
   const [evDescription, setEvDescription] = useState('');
   const [savingEvent, setSavingEvent] = useState(false);
@@ -60,6 +61,7 @@ export function CalendarRemindersView({
     setEvDate(ev.dateKey);
     setEvStart(ev.isAllDay ? '' : ev.startTime);
     setEvEnd(ev.isAllDay ? '' : ev.endTime);
+    setEvAllDay(ev.isAllDay);
     setEvLocation(ev.location);
     setEvDescription(ev.description);
   }
@@ -72,9 +74,9 @@ export function CalendarRemindersView({
         ...ev,
         title: evTitle.trim(),
         dateKey: evDate || ev.dateKey,
-        startTime: evStart.trim(),
-        endTime: evEnd.trim(),
-        isAllDay: !evStart.trim(),
+        startTime: evAllDay ? '' : evStart.trim(),
+        endTime: evAllDay ? '' : evEnd.trim(),
+        isAllDay: evAllDay || !evStart.trim(),
         location: evLocation.trim(),
         description: evDescription.trim(),
       });
@@ -276,6 +278,22 @@ export function CalendarRemindersView({
                                 placeholder="Event title"
                                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
                               />
+                              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={evAllDay}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setEvAllDay(checked);
+                                    if (checked) {
+                                      setEvStart('');
+                                      setEvEnd('');
+                                    }
+                                  }}
+                                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                />
+                                <span>All-day event (whole day)</span>
+                              </label>
                               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <input
                                   type="date"
@@ -287,16 +305,18 @@ export function CalendarRemindersView({
                                 <input
                                   type="time"
                                   value={evStart}
+                                  disabled={evAllDay}
                                   onChange={(e) => setEvStart(e.target.value)}
                                   aria-label="Start time"
-                                  className="px-2.5 py-1.5 font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                                  className="px-2.5 py-1.5 font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500 disabled:opacity-45"
                                 />
                                 <input
                                   type="time"
                                   value={evEnd}
+                                  disabled={evAllDay}
                                   onChange={(e) => setEvEnd(e.target.value)}
                                   aria-label="End time"
-                                  className="px-2.5 py-1.5 font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                                  className="px-2.5 py-1.5 font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500 disabled:opacity-45"
                                 />
                               </div>
                               <input

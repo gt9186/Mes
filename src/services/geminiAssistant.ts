@@ -148,9 +148,12 @@ export interface AssistantEntityUpdate {
 export interface AssistantCalendarUpdate {
   eventId: string;
   matchTitle?: string;
+  matchAll?: boolean;
+  matchStartTime?: string;
   action: 'update' | 'delete';
   title?: string;
   dateKey?: string;
+  isAllDay?: boolean;
   startTime?: string;
   endTime?: string;
   location?: string;
@@ -384,6 +387,9 @@ const GEMINI_RESPONSE_SCHEMA = {
           endTime: { type: Type.STRING },
           location: { type: Type.STRING },
           notes: { type: Type.STRING },
+          isAllDay: { type: Type.BOOLEAN },
+          matchAll: { type: Type.BOOLEAN },
+          matchStartTime: { type: Type.STRING },
         },
         required: ['action'],
       },
@@ -447,14 +453,14 @@ function buildSystemPrompt(
     '1. If Gary is ASKING an enquiry (e.g. "what channel...", "who is...", "summarize everything on...", "what is on my schedule..."), synthesize a crisp, executive answer in `reply` using BOTH the Dreamed Topic Overviews and the verbatim Ground-Level Knowledge Base notes, list exact referenced item titles/entity names in `citations` (matching the titles in context so Gary can tap them), and leave all creation and update arrays empty [].',
     '2. If Gary is MODIFYING, CORRECTING, RENAMING, RESCHEDULING, or DELETING existing records:',
     '   - Use `globalTextReplacements` whenever Gary asks to replace/rename a name, spelling, term, or typo across all records (e.g. "change all Wilbur to Wilbut", "rename Gate C to Gate B everywhere"): output `[{"find":"Wilbur","replace":"Wilbut"}]`. Do NOT create new duplicate briefs/entities for a global rename!',
-    '   - Use `calendarUpdates` to update or delete existing diary/calendar events shown in context (copy the exact `id` from `[id:...]`, plus `matchTitle` as fallback, and only include fields that change: `title`, `dateKey`, `startTime`, `endTime`, `location`, `notes`, or `action: "delete"`).',
+    '   - Use `calendarUpdates` to update or delete existing diary/calendar events shown in context (copy the exact `id` from `[id:...]`, plus `matchTitle` as fallback, and only include fields that change: `title`, `dateKey`, `isAllDay`, `startTime`, `endTime`, `location`, `notes`, or `action: "delete"`). To change an event to ALL-DAY / WHOLE DAY / 全日, set `"isAllDay": true` and `"startTime": ""`. To update MULTIPLE events at once (e.g. "change all concerts from 09:00 to all day"), set `"matchAll": true` with `matchTitle` (e.g. `"concert|演唱"`) and optional `"matchStartTime": "09:00"` — OR emit one entry per exact `[id:...]`.',
     '   - Use `reminderUpdates` to edit, reschedule, complete (`action: "complete"`), or delete (`action: "delete"`) existing reminders shown in context (using `[id:...]` and `matchTitle`).',
     '   - Use `briefUpdates` to revise (`action: "update"`) or delete (`action: "delete"`) existing Knowledge Base briefs shown in context (using `[id:...]` and `matchTitle`). When updating `summary`, keep crisp bullet points (`- ...`).',
     '   - Use `entityUpdates` to fix/rename/update (`action: "update"`) or delete (`action: "delete"`) existing contacts/organizations shown in context (using `[id:...]` and `matchName`).',
     '   - NEVER claim in `reply` that you updated a record unless you included the actual operation in `globalTextReplacements`, `calendarUpdates`, `reminderUpdates`, `briefUpdates`, or `entityUpdates`.',
     '3. If Gary is SHARING a brand-new note, update, instruction, or file:',
     '   - Write a warm, concise 1–2 sentence executive confirmation in `reply` summarizing what you organized.',
-    '   - Extract any new scheduled meeting/briefing/walkthrough/call into `calendarProposals` (dateKey YYYY-MM-DD resolving relative dates like "today"/"tomorrow" using the current local date, startTime HH:MM 24h, endTime HH:MM defaulting to +45m if unspecified, location, attendees, notes).',
+    '   - Extract any new scheduled meeting/briefing/walkthrough/call into `calendarProposals` (dateKey YYYY-MM-DD resolving relative dates like "today"/"tomorrow" using the current local date, startTime HH:MM 24h — leave startTime and endTime as "" for all-day / whole-day / 全日 events or when NO specific time is mentioned (do NOT invent 09:00!), location, attendees, notes).',
     '   - Extract any new action item, follow-up, or reminder into `reminderProposals` (title, notes, dueDate YYYY-MM-DD, dueTime HH:MM if mentioned, urgency urgent|high|normal).',
     '   - Cleanse operational facts, protocols, decisions, or reference memos into concise `briefs` for the Knowledge Base. Format every `brief.summary`, `entity.notes`, and `fileSummary` as crisp bullet points (one short point per line starting with "- ", 2–5 bullets max) for fast executive scanning. Include a clean `topicCluster` (e.g. "Gate B & VIP Screening") and 3–6 bilingual English/Chinese `semanticTags` on each brief. Do NOT create redundant briefs for trivial one-line reminders or edit commands.',
     '   - Extract distinct people and organizations into `entities` and explicit links between them into `entityRelations`.',
@@ -481,7 +487,7 @@ function buildSystemPrompt(
       '  "globalTextReplacements": [{"find":"old text","replace":"new text"}],',
       '  "briefUpdates": [{"briefId":"id from context","matchTitle":"existing title","action":"update|delete","title":"optional new title","summary":"optional new bulleted summary","category":"optional","pinned":false,"topicCluster":"optional"}],',
       '  "entityUpdates": [{"entityId":"id from context","matchName":"existing name","action":"update|delete","name":"optional new name","kind":"person|corporation","roleOrSector":"optional","notes":"optional","externalUrl":"optional"}],',
-      '  "calendarUpdates": [{"eventId":"id from context","matchTitle":"existing title","action":"update|delete","title":"optional","dateKey":"YYYY-MM-DD","startTime":"HH:MM","endTime":"HH:MM","location":"optional","notes":"optional"}],',
+      '  "calendarUpdates": [{"eventId":"id from context","matchTitle":"existing title or keyword","matchAll":false,"matchStartTime":"optional HH:MM filter","action":"update|delete","title":"optional","dateKey":"YYYY-MM-DD","isAllDay":false,"startTime":"HH:MM or empty string for all-day","endTime":"HH:MM or empty","location":"optional","notes":"optional"}],',
       '  "reminderUpdates": [{"reminderId":"id from context","matchTitle":"existing title","action":"update|complete|delete","title":"optional","notes":"optional","dueDate":"YYYY-MM-DD","dueTime":"HH:MM","urgency":"urgent|high|normal"}]',
       '}'
     );
@@ -534,7 +540,9 @@ function normalizeParsedResult(
       dateKey: /^\d{4}-\d{2}-\d{2}$/.test(String(c.dateKey || ''))
         ? String(c.dateKey)
         : today,
-      startTime: /^\d{2}:\d{2}$/.test(String(c.startTime || '')) ? String(c.startTime) : '09:00',
+      startTime: /^\d{2}:\d{2}$/.test(String(c.startTime || '').trim())
+        ? String(c.startTime).trim()
+        : '',
       endTime: /^\d{2}:\d{2}$/.test(String(c.endTime || '')) ? String(c.endTime) : '',
       location: String(c.location || '').trim().slice(0, 160),
       attendees: String(c.attendees || '').trim().slice(0, 240),
@@ -667,33 +675,54 @@ function normalizeParsedResult(
     .filter((u) => Boolean(u.entityId || u.matchName));
 
   const rawCalUpd = Array.isArray(raw.calendarUpdates) ? raw.calendarUpdates : [];
+  const parseTimeOrCompact = (val: unknown): string | undefined => {
+    if (typeof val !== 'string') return undefined;
+    const s = val.trim();
+    if (/^\d{2}:\d{2}$/.test(s)) return s;
+    const m = s.match(/^(\d{2})(\d{2})$/);
+    return m ? `${m[1]}:${m[2]}` : undefined;
+  };
+  const isAllDayPhrase = (val: unknown): boolean => {
+    if (typeof val !== 'string') return false;
+    return /^(all[\s-]?day|whole[\s-]?day|full[\s-]?day|全日|全天|整天)$/i.test(val.trim());
+  };
+
   const calendarUpdates: AssistantCalendarUpdate[] = rawCalUpd
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-    .map((u) => ({
-      eventId: String(u.eventId || '').trim(),
-      matchTitle: String(u.matchTitle || '').trim() || undefined,
-      action: u.action === 'delete' ? ('delete' as const) : ('update' as const),
-      title: typeof u.title === 'string' && u.title.trim() ? u.title.trim().slice(0, 140) : undefined,
-      dateKey:
-        typeof u.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(u.dateKey.trim())
-          ? u.dateKey.trim()
-          : undefined,
-      startTime:
-        typeof u.startTime === 'string' && /^\d{2}:\d{2}$/.test(u.startTime.trim())
-          ? u.startTime.trim()
-          : undefined,
-      endTime:
-        typeof u.endTime === 'string' && /^\d{2}:\d{2}$/.test(u.endTime.trim())
-          ? u.endTime.trim()
-          : undefined,
-      location:
-        typeof u.location === 'string' && u.location.trim()
-          ? u.location.trim().slice(0, 160)
-          : undefined,
-      notes:
-        typeof u.notes === 'string' && u.notes.trim() ? u.notes.trim().slice(0, 1200) : undefined,
-    }))
-    .filter((u) => Boolean(u.eventId || u.matchTitle));
+    .map((u) => {
+      const explicitAllDay =
+        u.isAllDay === true ||
+        u.allDay === true ||
+        isAllDayPhrase(u.startTime) ||
+        isAllDayPhrase(u.endTime) ||
+        (typeof u.startTime === 'string' && u.startTime.trim() === '' && u.isAllDay !== false);
+      const parsedStart = parseTimeOrCompact(u.startTime);
+      const parsedEnd = parseTimeOrCompact(u.endTime);
+      const parsedMatchStart = parseTimeOrCompact(u.matchStartTime);
+
+      return {
+        eventId: String(u.eventId || '').trim(),
+        matchTitle: String(u.matchTitle || '').trim() || undefined,
+        matchAll: Boolean(u.matchAll),
+        matchStartTime: parsedMatchStart,
+        action: u.action === 'delete' ? ('delete' as const) : ('update' as const),
+        title: typeof u.title === 'string' && u.title.trim() ? u.title.trim().slice(0, 140) : undefined,
+        dateKey:
+          typeof u.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(u.dateKey.trim())
+            ? u.dateKey.trim()
+            : undefined,
+        isAllDay: explicitAllDay ? true : u.isAllDay === false ? false : undefined,
+        startTime: explicitAllDay ? '' : parsedStart,
+        endTime: explicitAllDay ? '' : parsedEnd,
+        location:
+          typeof u.location === 'string' && u.location.trim()
+            ? u.location.trim().slice(0, 160)
+            : undefined,
+        notes:
+          typeof u.notes === 'string' && u.notes.trim() ? u.notes.trim().slice(0, 1200) : undefined,
+      };
+    })
+    .filter((u) => Boolean(u.eventId || u.matchTitle || u.matchStartTime));
 
   const rawRemUpd = Array.isArray(raw.reminderUpdates) ? raw.reminderUpdates : [];
   const reminderUpdates: AssistantReminderUpdate[] = rawRemUpd

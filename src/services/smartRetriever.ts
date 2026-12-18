@@ -182,11 +182,38 @@ export function buildSmartRetrievedContext(params: {
           .slice(0, 20)
       : store.keptFiles.slice(0, 20);
 
-  const upcomingEvents = events
-    .slice(0, 24)
+  // Expand bilingual event hints so English "concert" matches Chinese "演唱會" and "0900" matches "09:00"
+  const eventTokens = [...tokens];
+  const lowerQuery = queryText.toLowerCase();
+  if (/\bconcert|concerts|show|shows\b/i.test(lowerQuery)) {
+    eventTokens.push('演唱', '音樂', 'show', 'live', 'kts', '主場');
+  }
+  const compactTime = lowerQuery.match(/\b(\d{2})(\d{2})\b/);
+  if (compactTime) {
+    eventTokens.push(`${compactTime[1]}:${compactTime[2]}`);
+  }
+
+  // Always include matched events across the entire 6-month window plus the nearest upcoming events (up to 80 total)
+  const matchedEvents = events.filter(
+    (e) =>
+      scoreTextMatch(
+        eventTokens,
+        `${e.title} ${e.location} ${e.description} ${e.dateKey} ${e.startTime}`
+      ) > 0
+  );
+  const selectedEventMap = new Map<string, CalendarEvent>();
+  for (const e of matchedEvents.slice(0, 60)) selectedEventMap.set(e.id, e);
+  for (const e of events.slice(0, 35)) {
+    if (selectedEventMap.size >= 80) break;
+    selectedEventMap.set(e.id, e);
+  }
+  const upcomingEvents = Array.from(selectedEventMap.values())
+    .sort((a, b) =>
+      `${a.dateKey} ${a.startTime || '00:00'}`.localeCompare(`${b.dateKey} ${b.startTime || '00:00'}`)
+    )
     .map(
       (e) =>
-        `- [id:${e.id}] ${e.dateKey} ${e.isAllDay ? 'All day' : `${e.startTime}-${e.endTime}`}: ${e.title}${e.location ? ` (${e.location})` : ''}`
+        `- [id:${e.id}] ${e.dateKey} ${e.isAllDay ? 'All day' : `${e.startTime}${e.endTime ? `-${e.endTime}` : ''}`}: ${e.title}${e.location ? ` (${e.location})` : ''}`
     )
     .join('\n');
 

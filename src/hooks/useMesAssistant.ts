@@ -1051,7 +1051,10 @@ export function useMesAssistant() {
 
         let syncedEvents = modResult.events;
         let syncedReminders = modResult.reminders;
-        const syncWarnings: string[] = [];
+        const originalEventsById = new Map(events.map((e) => [e.id, e]));
+        const originalRemindersById = new Map(reminders.map((r) => [r.id, r]));
+        const failedChangeLabels = new Set<string>();
+        const syncWarnings: string[] = [...modResult.unmatchedWarnings];
 
         if (
           modResult.calendarEventsToPatch.length > 0 ||
@@ -1064,6 +1067,12 @@ export function useMesAssistant() {
                 const updated = await updateGoogleCalendarEvent(activeToken, ev);
                 syncedEvents = syncedEvents.map((e) => (e.id === updated.id ? updated : e));
               } catch (err) {
+                // Roll back the failed event so the Diary UI never shows an unsaved edit
+                const orig = originalEventsById.get(ev.id);
+                if (orig) syncedEvents = syncedEvents.map((e) => (e.id === orig.id ? orig : e));
+                if (modResult.calendarChangeLabels[ev.id]) {
+                  failedChangeLabels.add(modResult.calendarChangeLabels[ev.id]);
+                }
                 syncWarnings.push(
                   err instanceof Error ? err.message : `Could not update calendar event "${ev.title}".`
                 );
@@ -1073,6 +1082,11 @@ export function useMesAssistant() {
               try {
                 await deleteGoogleCalendarEvent(activeToken, evId);
               } catch (err) {
+                const orig = originalEventsById.get(evId);
+                if (orig) syncedEvents = [...syncedEvents, orig];
+                if (modResult.calendarChangeLabels[evId]) {
+                  failedChangeLabels.add(modResult.calendarChangeLabels[evId]);
+                }
                 syncWarnings.push(
                   err instanceof Error ? err.message : 'Could not delete calendar event.'
                 );
@@ -1094,17 +1108,20 @@ export function useMesAssistant() {
                 const updated = await updateGoogleReminder(activeToken, rem);
                 syncedReminders = syncedReminders.map((r) => (r.id === updated.id ? updated : r));
               } catch (err) {
+                const orig = originalRemindersById.get(rem.id);
+                if (orig) syncedReminders = syncedReminders.map((r) => (r.id === orig.id ? orig : r));
                 syncWarnings.push(
                   err instanceof Error ? err.message : `Could not update reminder "${rem.title}".`
                 );
               }
             }
             for (const remId of modResult.reminderIdsToDelete) {
-              const orig = reminders.find((r) => r.id === remId);
+              const orig = originalRemindersById.get(remId);
               if (orig && orig.source !== 'google_tasks') continue;
               try {
                 await deleteGoogleReminder(activeToken, remId);
               } catch (err) {
+                if (orig) syncedReminders = [...syncedReminders, orig];
                 syncWarnings.push(
                   err instanceof Error ? err.message : 'Could not delete reminder.'
                 );
@@ -1114,8 +1131,35 @@ export function useMesAssistant() {
           }
         }
 
+        const verifiedAppliedChanges = modResult.appliedChanges.filter(
+          (lbl) => !failedChangeLabels.has(lbl)
+        );
+
+        // Guard against optimistic AI replies claiming "done" when 0 real changes were executed
+        const requestedModificationCount =
+          result.globalTextReplacements.length +
+          result.briefUpdates.length +
+          result.entityUpdates.length +
+          result.calendarUpdates.length +
+          result.reminderUpdates.length;
+        const looksLikeEditRequest =
+          /\b(change|update|modify|edit|rename|replace|move|reschedule|switch|convert|delete|remove|fix)\b|改|更新|修改|調整|刪/i.test(
+            trimmed
+          );
+
+        let finalReplyText = result.reply;
         if (syncWarnings.length > 0) {
           setSyncError(syncWarnings.join(' '));
+          finalReplyText += `\n\n⚠️ Sync warning: ${syncWarnings.join(' ')}`;
+        } else if (
+          (requestedModificationCount > 0 || looksLikeEditRequest) &&
+          verifiedAppliedChanges.length === 0 &&
+          result.calendarProposals.length === 0 &&
+          result.reminderProposals.length === 0 &&
+          result.briefs.length === 0
+        ) {
+          finalReplyText +=
+            '\n\n⚠️ Note: No existing records were actually changed (nothing matched or all matched events already had that value).';
         }
 
         const workingStore = modResult.store;
@@ -1241,7 +1285,7 @@ export function useMesAssistant() {
         const mesMsg: ChatMessage = {
           id: makeId('msg'),
           role: 'mes',
-          text: result.reply,
+          text: finalReplyText,
           createdAt: replyTime,
           calendarProposals:
             result.calendarProposals.length > 0 ? result.calendarProposals : undefined,
@@ -1251,7 +1295,7 @@ export function useMesAssistant() {
           savedEntityNames: savedEntityNames.length > 0 ? savedEntityNames : undefined,
           savedFileName: savedFileName || undefined,
           appliedChanges:
-            modResult.appliedChanges.length > 0 ? modResult.appliedChanges : undefined,
+            verifiedAppliedChanges.length > 0 ? verifiedAppliedChanges : undefined,
           citations: result.citations.length > 0 ? result.citations : undefined,
         };
 

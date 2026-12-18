@@ -184,8 +184,11 @@ export async function updateGoogleCalendarEvent(
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const hasStartTime = !event.isAllDay && /^\d{2}:\d{2}$/.test(event.startTime);
 
-  let startObj: { dateTime?: string; date?: string; timeZone?: string };
-  let endObj: { dateTime?: string; date?: string; timeZone?: string };
+  // Google Calendar API v3 PATCH merges start/end objects.
+  // Switching timed <-> all-day REQUIRES explicitly setting the opposite field to null,
+  // otherwise Google rejects the PATCH with HTTP 400 ("Invalid start time").
+  let startObj: { dateTime: string | null; date: string | null; timeZone: string | null };
+  let endObj: { dateTime: string | null; date: string | null; timeZone: string | null };
 
   if (hasStartTime) {
     const startIso = buildIsoWithLocalOffset(event.dateKey, event.startTime);
@@ -197,13 +200,13 @@ export async function updateGoogleCalendarEvent(
       startDate.setMinutes(startDate.getMinutes() + 45);
       endIso = startDate.toISOString();
     }
-    startObj = { dateTime: startIso, timeZone };
-    endObj = { dateTime: endIso, timeZone };
+    startObj = { dateTime: startIso, timeZone, date: null };
+    endObj = { dateTime: endIso, timeZone, date: null };
   } else {
     const nextDay = new Date(`${event.dateKey}T12:00:00`);
     nextDay.setDate(nextDay.getDate() + 1);
-    startObj = { date: event.dateKey };
-    endObj = { date: formatLocalDateKey(nextDay) };
+    startObj = { date: event.dateKey, dateTime: null, timeZone: null };
+    endObj = { date: formatLocalDateKey(nextDay), dateTime: null, timeZone: null };
   }
 
   const body = {

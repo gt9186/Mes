@@ -74,6 +74,8 @@ export interface AppliedModificationResult {
   remindersToPatch: ReminderItem[];
   reminderIdsToDelete: string[];
   appliedChanges: string[];
+  unmatchedWarnings: string[];
+  calendarChangeLabels: Record<string, string>;
   hadDeletions: boolean;
 }
 
@@ -101,6 +103,8 @@ export function applyAssistantModifications(params: {
   const reminderPatchMap = new Map<string, ReminderItem>();
   const reminderDeleteSet = new Set<string>();
   const appliedChanges: string[] = [];
+  const unmatchedWarnings: string[] = [];
+  const calendarChangeLabels: Record<string, string> = {};
   let hadDeletions = false;
 
   // 1. Global Find & Replace across all KB briefs, contacts, kept files, Dream notes, Calendar events, and Reminders
@@ -362,36 +366,127 @@ export function applyAssistantModifications(params: {
     }
   }
 
-  // 4. Targeted Calendar ("Diary") event updates / deletes
+  // 4. Targeted or Batch Calendar ("Diary") event updates / deletes
+  const normalizeHhMm = (val?: string) => {
+    const s = (val || '').trim();
+    if (/^\d{2}:\d{2}$/.test(s)) return s;
+    const m = s.match(/^(\d{2})(\d{2})$/);
+    return m ? `${m[1]}:${m[2]}` : '';
+  };
+
   for (const upd of params.calendarUpdates) {
-    const idx = findByIdOrText(
-      nextEvents,
-      upd.eventId,
-      upd.matchTitle,
-      (e) => e.id,
-      (e) => e.title
-    );
-    if (idx < 0) continue;
-    const target = nextEvents[idx];
+    const needle = (upd.matchTitle || '').trim().toLowerCase();
+    const filterTime = normalizeHhMm(upd.matchStartTime);
+    const matchesTime = (ev: CalendarEvent) => !filterTime || ev.startTime === filterTime;
+
+    let targetIndices: number[] = [];
+    if (upd.eventId) {
+      const idx = nextEvents.findIndex((e) => e.id === upd.eventId);
+      if (idx >= 0) targetIndices = [idx];
+    }
+    if (targetIndices.length === 0) {
+      if (upd.matchAll) {
+        // Support comma/pipe-separated keywords or single keyword
+        const keywords = needle
+          ? needle
+              .split(/[,|/]/)
+              .map((k) => k.trim())
+              .filter(Boolean)
+          : [];
+        targetIndices = nextEvents
+          .map((e, i) => ({ e, i }))
+          .filter(({ e }) => {
+            if (!matchesTime(e)) return false;
+            if (keywords.length === 0) return true;
+            const hay = `${e.title} ${e.location} ${e.description}`.toLowerCase();
+            return keywords.some((kw) => {
+              if (kw === 'concert' || kw === 'concerts') {
+                return hay.includes('concert') || hay.includes('演唱') || hay.includes('音樂會');
+              }
+              return hay.includes(kw);
+            });
+          })
+          .map(({ i }) => i);
+      } else {
+        const idx = findByIdOrText(
+          nextEvents,
+          '',
+          upd.matchTitle,
+          (e) => e.id,
+          (e) => e.title
+        );
+        if (idx >= 0 && matchesTime(nextEvents[idx])) targetIndices = [idx];
+      }
+    }
+
+    if (targetIndices.length === 0) {
+      unmatchedWarnings.push(
+        `No matching calendar event found for "${upd.matchTitle || upd.eventId || filterTime}".`
+      );
+      continue;
+    }
+
     if (upd.action === 'delete') {
-      nextEvents.splice(idx, 1);
-      calendarPatchMap.delete(target.id);
-      calendarDeleteSet.add(target.id);
-      appliedChanges.push(`Deleted calendar event: ${target.title}`);
+      // Delete in descending index order so splices don't shift indices
+      for (const idx of [...targetIndices].sort((a, b) => b - a)) {
+        const target = nextEvents[idx];
+        nextEvents.splice(idx, 1);
+        calendarPatchMap.delete(target.id);
+        calendarDeleteSet.add(target.id);
+        const label = `Deleted calendar event: ${target.title}`;
+        appliedChanges.push(label);
+        calendarChangeLabels[target.id] = label;
+      }
     } else {
-      const updated: CalendarEvent = {
-        ...target,
-        title: upd.title ?? target.title,
-        dateKey: upd.dateKey ?? target.dateKey,
-        startTime: upd.startTime ?? target.startTime,
-        endTime: upd.endTime ?? target.endTime,
-        isAllDay: upd.startTime ? false : target.isAllDay,
-        location: upd.location ?? target.location,
-        description: upd.notes ?? target.description,
-      };
-      nextEvents[idx] = updated;
-      calendarPatchMap.set(updated.id, updated);
-      appliedChanges.push(`Updated calendar: ${updated.title}`);
+      for (const idx of targetIndices) {
+        const target = nextEvents[idx];
+        const nextIsAllDay =
+          upd.isAllDay === true
+            ? true
+            : upd.isAllDay === false
+              ? false
+              : upd.startTime === ''
+                ? true
+                : upd.startTime
+                  ? false
+                  : target.isAllDay;
+        const nextStartTime = nextIsAllDay ? '' : (upd.startTime ?? target.startTime);
+        const nextEndTime = nextIsAllDay ? '' : (upd.endTime ?? target.endTime);
+
+        const updated: CalendarEvent = {
+          ...target,
+          title: upd.title ?? target.title,
+          dateKey: upd.dateKey ?? target.dateKey,
+          startTime: nextStartTime,
+          endTime: nextEndTime,
+          isAllDay: nextIsAllDay,
+          location: upd.location ?? target.location,
+          description: upd.notes ?? target.description,
+        };
+
+        const changed =
+          updated.title !== target.title ||
+          updated.dateKey !== target.dateKey ||
+          updated.startTime !== target.startTime ||
+          updated.endTime !== target.endTime ||
+          updated.isAllDay !== target.isAllDay ||
+          updated.location !== target.location ||
+          updated.description !== target.description;
+
+        if (!changed) continue;
+
+        nextEvents[idx] = updated;
+        calendarPatchMap.set(updated.id, updated);
+        const timeSuffix =
+          updated.isAllDay && !target.isAllDay
+            ? ' → All day'
+            : !updated.isAllDay && updated.startTime !== target.startTime
+              ? ` → ${updated.startTime}`
+              : '';
+        const label = `Updated calendar: ${updated.title}${timeSuffix}`;
+        appliedChanges.push(label);
+        calendarChangeLabels[updated.id] = label;
+      }
     }
   }
 
@@ -448,6 +543,8 @@ export function applyAssistantModifications(params: {
     remindersToPatch: Array.from(reminderPatchMap.values()),
     reminderIdsToDelete: Array.from(reminderDeleteSet),
     appliedChanges,
+    unmatchedWarnings,
+    calendarChangeLabels,
     hadDeletions,
   };
 }
