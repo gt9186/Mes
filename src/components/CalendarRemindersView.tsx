@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   formatFriendlyDate,
+  todayDateKey,
   type CalendarEvent,
   type ReminderItem,
 } from '../types/mes';
@@ -43,6 +44,7 @@ export function CalendarRemindersView({
   onDeleteReminder,
 }: CalendarRemindersViewProps) {
   const [showCompleted, setShowCompleted] = useState(false);
+  const [rangeDays, setRangeDays] = useState<14 | 30 | 90 | 180>(180);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [evTitle, setEvTitle] = useState('');
   const [evDate, setEvDate] = useState('');
@@ -82,9 +84,14 @@ export function CalendarRemindersView({
     }
   }
 
+  const filteredEvents = useMemo(() => {
+    const cutoff = todayDateKey(rangeDays);
+    return events.filter((ev) => ev.dateKey <= cutoff);
+  }, [events, rangeDays]);
+
   const groupedEvents = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
-    const sorted = [...events].sort((a, b) =>
+    const sorted = [...filteredEvents].sort((a, b) =>
       `${a.dateKey} ${a.startTime || '00:00'}`.localeCompare(
         `${b.dateKey} ${b.startTime || '00:00'}`
       )
@@ -95,7 +102,7 @@ export function CalendarRemindersView({
       map.set(ev.dateKey, list);
     }
     return Array.from(map.entries());
-  }, [events]);
+  }, [filteredEvents]);
 
   const activeReminders = useMemo(
     () =>
@@ -121,7 +128,7 @@ export function CalendarRemindersView({
             Calendar &amp; Reminders
           </h1>
           <p className="text-xs text-slate-600 mt-1">
-            Next 14 days from Google Calendar alongside your Reminders (add new ones by messaging Mes)
+            Upcoming 6 months from Google Calendar alongside your Reminders (add new ones by messaging Mes)
           </p>
         </div>
 
@@ -140,18 +147,36 @@ export function CalendarRemindersView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* LEFT: GOOGLE CALENDAR AGENDA (7 cols) */}
         <section className="lg:col-span-7 mes-card rounded-2xl overflow-hidden">
-          <div className="mes-card-header px-5 py-3.5 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">
-              Upcoming Google Calendar
-            </h2>
-            <span className="text-xs font-mono font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full">
-              {events.length} events
-            </span>
+          <div className="mes-card-header px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">
+                Upcoming Google Calendar
+              </h2>
+              <span className="text-xs font-mono font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full">
+                {filteredEvents.length}
+              </span>
+            </div>
+            <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 border border-slate-200 text-xs">
+              {([14, 30, 90, 180] as const).map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => setRangeDays(days)}
+                  className={`px-2 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    rangeDays === days
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {days === 180 ? '6m' : `${days}d`}
+                </button>
+              ))}
+            </div>
           </div>
 
           {groupedEvents.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">
-              No upcoming events in the next 14 days. Message Mes to propose and add one.
+              No upcoming events in the next {rangeDays === 180 ? '6 months' : `${rangeDays} days`}. Message Mes to propose and add one.
             </div>
           ) : (
             <div className="divide-y divide-slate-200">

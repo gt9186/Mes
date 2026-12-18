@@ -501,7 +501,7 @@ export function useMesAssistant() {
       setSyncError(null);
       try {
         const [calEvents, taskReminders, driveData] = await Promise.all([
-          listUpcomingCalendarEvents(token, 14),
+          listUpcomingCalendarEvents(token, 180),
           listGoogleReminders(token),
           initializeDriveVault(token),
         ]);
@@ -1311,6 +1311,10 @@ export function useMesAssistant() {
       setSyncError(null);
       try {
         const activeToken = await ensureFreshAccessToken();
+        if (googleClientId.trim() && !activeToken) {
+          markSessionExpired('Please sign in with Google before adding this event to Google Calendar.');
+          return;
+        }
         let createdEvent: CalendarEvent;
         if (activeToken) {
           createdEvent = await createGoogleCalendarEvent(activeToken, proposal);
@@ -1371,7 +1375,7 @@ export function useMesAssistant() {
         }
       }
     },
-    [ensureFreshAccessToken, markSessionExpired, persistKbToDrive, store]
+    [ensureFreshAccessToken, googleClientId, markSessionExpired, persistKbToDrive, store]
   );
 
   const dismissCalendarProposal = useCallback(

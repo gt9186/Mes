@@ -58,7 +58,7 @@ function mapRawEvent(raw: GCalRawEvent): CalendarEvent | null {
 
 export async function listUpcomingCalendarEvents(
   accessToken: string,
-  daysAhead = 14
+  daysAhead = 180
 ): Promise<CalendarEvent[]> {
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
@@ -71,7 +71,7 @@ export async function listUpcomingCalendarEvents(
     timeMax: endWindow.toISOString(),
     singleEvents: 'true',
     orderBy: 'startTime',
-    maxResults: '80',
+    maxResults: '250',
   });
 
   const res = await fetch(

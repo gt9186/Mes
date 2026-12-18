@@ -70,13 +70,17 @@ function CalendarProposalCard({
   }
 
   if (proposal.status === 'added') {
+    const syncedToGoogle = Boolean(
+      proposal.htmlLink ||
+        (proposal.calendarEventId && !proposal.calendarEventId.startsWith('demo_'))
+    );
     return (
       <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <CalendarCheck className="w-4 h-4 text-emerald-700 shrink-0" />
           <span className="font-medium text-emerald-900 truncate">
-            Added to {isConnected ? 'Google Calendar' : 'Schedule'}: {proposal.title} ·{' '}
-            {formatFriendlyDate(proposal.dateKey)} {proposal.startTime}
+            Added to {syncedToGoogle ? 'Google Calendar' : 'Local Preview (not synced)'}:{' '}
+            {proposal.title} · {formatFriendlyDate(proposal.dateKey)} {proposal.startTime}
           </span>
         </div>
         {proposal.htmlLink && (
