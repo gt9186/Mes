@@ -41,7 +41,7 @@ interface DeskViewProps {
   onConfirmReminder: (messageId: string, proposal: ProposedReminder) => Promise<void>;
   onDismissReminder: (messageId: string, proposalId: string) => Promise<void>;
   onOpenCitation: (citationTitle: string) => void;
-  onNavigate: (view: 'knowledge' | 'schedule' | 'settings') => void;
+  onNavigate: (view: 'knowledge' | 'calendar' | 'reminders' | 'settings') => void;
 }
 
 function CalendarProposalCard({
@@ -415,7 +415,7 @@ export function DeskView({
         <div className="flex flex-wrap items-center gap-2.5 text-sm">
           <button
             type="button"
-            onClick={() => onNavigate('schedule')}
+            onClick={() => onNavigate('calendar')}
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200/90 shadow-xs text-slate-700 hover:border-indigo-300 transition-colors cursor-pointer"
           >
             <span className="w-2 h-2 rounded-full bg-indigo-500" />
@@ -424,7 +424,7 @@ export function DeskView({
           </button>
           <button
             type="button"
-            onClick={() => onNavigate('schedule')}
+            onClick={() => onNavigate('reminders')}
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200/90 shadow-xs text-slate-700 hover:border-amber-300 transition-colors cursor-pointer"
           >
             <span className="w-2 h-2 rounded-full bg-amber-500" />

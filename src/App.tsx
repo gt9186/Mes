@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'react';
 import {
+  Bell,
   BookOpen,
-  CalendarClock,
+  CalendarDays,
   MessageSquare,
   RefreshCw,
   Search,
   Settings,
   X,
 } from 'lucide-react';
-import { CalendarRemindersView } from './components/CalendarRemindersView';
+import { CalendarView } from './components/CalendarView';
 import { DeskView } from './components/DeskView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { GoogleAuthGateModal } from './components/GoogleAuthGateModal';
 import { KnowledgeBaseView } from './components/KnowledgeBaseView';
+import { RemindersView } from './components/RemindersView';
 import { SettingsView } from './components/SettingsView';
 import { useGlobalSearch, type SearchDocument } from './hooks/useGlobalSearch';
 import { useMesAssistant } from './hooks/useMesAssistant';
@@ -21,7 +23,7 @@ import { AI_PROVIDER_PRESETS } from './services/geminiAssistant';
 
 import { todayDateKey } from './types/mes';
 
-type NavView = 'desk' | 'knowledge' | 'schedule' | 'settings';
+type NavView = 'desk' | 'knowledge' | 'calendar' | 'reminders' | 'settings';
 
 function MesWorkspace() {
   const mes = useMesAssistant();
@@ -76,8 +78,12 @@ function MesWorkspace() {
   }, [authGateOpen, mes.isConnected]);
 
   function handleSelectSearchResult(doc: SearchDocument) {
-    if (doc.kind === 'event' || doc.kind === 'reminder') {
-      setActiveView('schedule');
+    if (doc.kind === 'event') {
+      setActiveView('calendar');
+      return;
+    }
+    if (doc.kind === 'reminder') {
+      setActiveView('reminders');
       return;
     }
     if (doc.kind === 'entity') {
@@ -111,7 +117,8 @@ function MesWorkspace() {
   }[] = [
     { id: 'desk', label: 'Message', shortLabel: 'Message', icon: MessageSquare },
     { id: 'knowledge', label: 'Knowledge Base', shortLabel: 'Knowledge', icon: BookOpen },
-    { id: 'schedule', label: 'Calendar & Reminders', shortLabel: 'Schedule', icon: CalendarClock },
+    { id: 'calendar', label: 'Calendar', shortLabel: 'Calendar', icon: CalendarDays },
+    { id: 'reminders', label: 'Reminders', shortLabel: 'Tasks', icon: Bell },
   ];
 
   const today = todayDateKey(0);
@@ -167,7 +174,7 @@ function MesWorkspace() {
                 >
                   <Icon className="w-4 h-4 shrink-0" />
                   <span>{item.label}</span>
-                  {item.id === 'schedule' && openReminderCount > 0 && (
+                  {item.id === 'reminders' && openReminderCount > 0 && (
                     <span
                       className={`text-xs font-mono px-1.5 py-0.5 rounded-full leading-none ${
                         active
@@ -326,15 +333,23 @@ function MesWorkspace() {
           />
         )}
 
-        {activeView === 'schedule' && (
-          <CalendarRemindersView
+        {activeView === 'calendar' && (
+          <CalendarView
             events={mes.events}
-            reminders={mes.reminders}
             isConnected={mes.isConnected}
             syncing={mes.syncing}
             onRefreshSync={mes.refreshSync}
             onUpdateCalendarEvent={mes.updateCalendarEvent}
             onDeleteCalendarEvent={mes.deleteCalendarEvent}
+          />
+        )}
+
+        {activeView === 'reminders' && (
+          <RemindersView
+            reminders={mes.reminders}
+            isConnected={mes.isConnected}
+            syncing={mes.syncing}
+            onRefreshSync={mes.refreshSync}
             onToggleReminder={mes.toggleReminder}
             onRescheduleReminder={mes.rescheduleReminder}
             onUpdateReminder={mes.updateReminderDetails}
@@ -369,7 +384,7 @@ function MesWorkspace() {
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] pb-safe"
       >
-        <div className="grid grid-cols-4 px-2 pt-1.5">
+        <div className="grid grid-cols-5 px-1.5 pt-1.5">
           {primaryTabs.map((item) => {
             const Icon = item.icon;
             const active = activeView === item.id;
@@ -383,9 +398,9 @@ function MesWorkspace() {
                 }`}
               >
                 <Icon className="w-5 h-5" />
-                <span className="text-xs leading-none">{item.shortLabel}</span>
-                {item.id === 'schedule' && openReminderCount > 0 && (
-                  <span className="absolute top-1.5 right-4 min-w-4 h-4 px-1 rounded-full bg-amber-500 text-white text-[11px] font-bold flex items-center justify-center">
+                <span className="text-[11px] leading-none">{item.shortLabel}</span>
+                {item.id === 'reminders' && openReminderCount > 0 && (
+                  <span className="absolute top-1 right-2.5 min-w-4 h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">
                     {openReminderCount}
                   </span>
                 )}
@@ -400,9 +415,9 @@ function MesWorkspace() {
             }`}
           >
             <Settings className="w-5 h-5" />
-            <span className="text-xs leading-none">Settings</span>
+            <span className="text-[11px] leading-none">Settings</span>
             <span
-              className={`absolute top-2 right-5 w-2 h-2 rounded-full ${
+              className={`absolute top-1.5 right-3.5 w-2 h-2 rounded-full ${
                 mes.isConnected ? 'bg-emerald-500' : 'bg-amber-400'
               }`}
             />
