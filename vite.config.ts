@@ -4,9 +4,26 @@ import path from 'path';
 import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
+  const buildId = String(Date.now());
   return {
     base: './',
-    plugins: [react(), tailwindcss()],
+    define: {
+      __MES_BUILD_ID__: JSON.stringify(buildId),
+    },
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        name: 'mes-version-manifest',
+        generateBundle() {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'version.json',
+            source: JSON.stringify({ buildId }),
+          });
+        },
+      },
+    ],
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

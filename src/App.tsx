@@ -23,6 +23,8 @@ import { AI_PROVIDER_PRESETS } from './services/geminiAssistant';
 
 import { todayDateKey } from './types/mes';
 
+declare const __MES_BUILD_ID__: string;
+
 type NavView = 'desk' | 'knowledge' | 'calendar' | 'reminders' | 'settings';
 
 function MesWorkspace() {
@@ -30,6 +32,7 @@ function MesWorkspace() {
   const [activeView, setActiveView] = useState<NavView>('desk');
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [demoPreviewAccepted, setDemoPreviewAccepted] = useState(false);
+  const [availableBuildId, setAvailableBuildId] = useState<string | null>(null);
   const [kbFocusTarget, setKbFocusTarget] = useState<{
     query?: string;
     entityId?: string;
@@ -76,6 +79,38 @@ function MesWorkspace() {
       document.title = 'Mes — Personal Assistant';
     }
   }, [authGateOpen, mes.isConnected]);
+
+  // Detect newly deployed GitHub Pages builds so iPhone/Safari never stay stuck on a cached index.html
+  useEffect(() => {
+    const currentBuild = typeof __MES_BUILD_ID__ === 'string' ? __MES_BUILD_ID__ : '';
+    if (!currentBuild) return;
+
+    let cancelled = false;
+    async function checkForNewBuild() {
+      try {
+        const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { buildId?: string };
+        if (!cancelled && data.buildId && data.buildId !== currentBuild) {
+          setAvailableBuildId(data.buildId);
+        }
+      } catch {
+        // Ignore offline/dev check errors
+      }
+    }
+
+    void checkForNewBuild();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void checkForNewBuild();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pageshow', onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pageshow', onVisible);
+    };
+  }, []);
 
   function handleSelectSearchResult(doc: SearchDocument) {
     if (doc.kind === 'event') {
@@ -264,6 +299,25 @@ function MesWorkspace() {
 
       {/* LAYER 0 -> 2: Main Canvas with wider desktop footprint & generous breathing room */}
       <main className="flex-1 w-full max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-10 pt-5 sm:pt-7 pb-28 md:pb-12">
+        {availableBuildId && (
+          <div className="mb-5 bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-3 text-xs text-indigo-950 shadow-xs flex items-center justify-between gap-3">
+            <span className="leading-relaxed font-medium">
+              A newer version of Mes is ready. Tap Update to load the latest changes.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const url = new URL(window.location.href);
+                url.searchParams.set('v', availableBuildId);
+                window.location.replace(url.toString());
+              }}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 cursor-pointer shrink-0"
+            >
+              Update Now
+            </button>
+          </div>
+        )}
+
         {mes.syncError && (
           <div className="mb-5 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-xs text-rose-800 shadow-xs flex items-center justify-between gap-3">
             <span className="leading-relaxed">{mes.syncError}</span>
