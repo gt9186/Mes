@@ -10,6 +10,27 @@ export type ReminderUrgency = 'urgent' | 'high' | 'normal';
 export type ReminderStatus = 'needsAction' | 'completed';
 export type EntityKind = 'person' | 'corporation';
 
+export const IMPORTANCE_META: Record<
+  ReminderUrgency,
+  { label: string; shortLabel: string; badgeCls: string }
+> = {
+  urgent: {
+    label: 'High Importance',
+    shortLabel: 'High',
+    badgeCls: 'bg-rose-50 border-rose-200 text-rose-700',
+  },
+  high: {
+    label: 'Medium Importance',
+    shortLabel: 'Medium',
+    badgeCls: 'bg-amber-50 border-amber-200 text-amber-800',
+  },
+  normal: {
+    label: 'Low Importance',
+    shortLabel: 'Low',
+    badgeCls: 'bg-slate-100 border-slate-200 text-slate-600',
+  },
+};
+
 export interface CalendarEvent {
   id: string;
   title: string;
@@ -234,6 +255,22 @@ export function todayDateKey(offsetDays = 0): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+export function addMonthsDateKey(months: number): string {
+  const now = new Date();
+  const targetMonth = now.getMonth() + months;
+  const target = new Date(now.getFullYear(), targetMonth, 1, 12, 0, 0);
+  const lastDayOfTargetMonth = new Date(
+    target.getFullYear(),
+    target.getMonth() + 1,
+    0,
+    12,
+    0,
+    0
+  ).getDate();
+  target.setDate(Math.min(now.getDate(), lastDayOfTargetMonth));
+  return formatLocalDateKey(target);
 }
 
 export function formatLocalDateKey(date: Date): string {

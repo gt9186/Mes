@@ -217,12 +217,15 @@ export function buildSmartRetrievedContext(params: {
     )
     .join('\n');
 
+  const importanceLabel = (u: ReminderItem['urgency']) =>
+    u === 'urgent' ? 'High Importance' : u === 'high' ? 'Medium Importance' : 'Low Importance';
+
   const openReminders = reminders
     .filter((r) => r.status !== 'completed')
-    .slice(0, 25)
+    .slice(0, 30)
     .map(
       (r) =>
-        `- [id:${r.id}] [${r.urgency}] ${r.title}${r.dueDate ? ` (due ${r.dueDate}${r.dueTime ? ` ${r.dueTime}` : ''})` : ''}`
+        `- [id:${r.id}] [${importanceLabel(r.urgency)}] ${r.title}${r.dueDate ? ` (due ${r.dueDate}${r.dueTime ? ` ${r.dueTime}` : ''})` : ''}`
     )
     .join('\n');
 

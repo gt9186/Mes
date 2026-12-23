@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { CalendarDays, Check, Pencil, Trash2, X } from 'lucide-react';
+import { CalendarDays, Check, Clock, Pencil, Trash2, X } from 'lucide-react';
 import {
+  addMonthsDateKey,
   formatFriendlyDate,
+  IMPORTANCE_META,
   todayDateKey,
   type ReminderItem,
   type ReminderUrgency,
@@ -17,11 +19,12 @@ interface ReminderRowProps {
   onDelete?: (item: ReminderItem) => Promise<void>;
 }
 
-const QUICK_DATES = [
-  { label: 'Today', offset: 0 },
-  { label: 'Tomorrow', offset: 1 },
-  { label: '+3 Days', offset: 3 },
-  { label: 'Next Week', offset: 7 },
+const SNOOZE_PRESETS: { label: string; getDate: () => string }[] = [
+  { label: 'Tomorrow', getDate: () => todayDateKey(1) },
+  { label: '3 Days', getDate: () => todayDateKey(3) },
+  { label: '7 Days', getDate: () => todayDateKey(7) },
+  { label: '14 Days', getDate: () => todayDateKey(14) },
+  { label: '1 Month', getDate: () => addMonthsDateKey(1) },
 ];
 
 export function ReminderRow({
@@ -107,12 +110,12 @@ export function ReminderRow({
                 </span>
               </button>
 
-              {reminder.urgency === 'urgent' && (
-                <span className="text-rose-700 font-semibold">Urgent</span>
-              )}
-              {reminder.urgency === 'high' && (
-                <span className="text-amber-700 font-semibold">Priority</span>
-              )}
+              <span
+                title={IMPORTANCE_META[reminder.urgency].label}
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border font-semibold ${IMPORTANCE_META[reminder.urgency].badgeCls}`}
+              >
+                {IMPORTANCE_META[reminder.urgency].shortLabel}
+              </span>
             </div>
           </div>
         </div>
@@ -168,38 +171,44 @@ export function ReminderRow({
                 <select
                   value={draftUrgency}
                   onChange={(e) => setDraftUrgency(e.target.value as ReminderUrgency)}
-                  aria-label="Reminder urgency"
+                  aria-label="Reminder importance"
                   className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
                 >
-                  <option value="normal">Normal</option>
-                  <option value="high">Priority</option>
-                  <option value="urgent">Urgent</option>
+                  <option value="normal">Low Importance</option>
+                  <option value="high">Medium Importance</option>
+                  <option value="urgent">High Importance</option>
                 </select>
               </div>
             </div>
           )}
 
-          {/* 1-Tap Quick Presets */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {QUICK_DATES.map((preset) => {
-              const target = todayDateKey(preset.offset);
-              const isCurrent = draftDate === target;
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void applyDate(target, draftTime)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
-                    isCurrent
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-400 hover:text-indigo-700'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
+          {/* 1-Tap Snooze Presets */}
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <Clock className="w-3 h-3" />
+              <span>Snooze to</span>
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SNOOZE_PRESETS.map((preset) => {
+                const target = preset.getDate();
+                const isCurrent = draftDate === target;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void applyDate(target, draftTime)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
+                      isCurrent
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-400 hover:text-indigo-700'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Direct Date + Time Inputs */}

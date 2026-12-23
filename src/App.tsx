@@ -157,8 +157,11 @@ function MesWorkspace() {
   ];
 
   const today = todayDateKey(0);
+  const sevenDayCutoff = todayDateKey(7);
   const todaysEventCount = mes.events.filter((e) => e.dateKey === today).length;
-  const openReminderCount = mes.reminders.filter((r) => r.status !== 'completed').length;
+  const openReminderCount = mes.reminders.filter(
+    (r) => r.status !== 'completed' && (!r.dueDate || r.dueDate <= sevenDayCutoff)
+  ).length;
   const knowledgeCount =
     mes.store.briefs.length + mes.store.entities.length + mes.store.keptFiles.length;
 

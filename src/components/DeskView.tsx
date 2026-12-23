@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   formatFriendlyDate,
+  IMPORTANCE_META,
   type ChatMessage,
   type ProposedCalendarEvent,
   type ProposedReminder,
@@ -251,15 +252,11 @@ function ReminderProposalCard({
           <Bell className="w-3.5 h-3.5" />
           <span>Confirm Reminder</span>
         </span>
-        {proposal.urgency !== 'normal' && (
-          <span
-            className={`font-semibold uppercase text-[11px] ${
-              proposal.urgency === 'urgent' ? 'text-rose-700' : 'text-amber-800'
-            }`}
-          >
-            {proposal.urgency}
-          </span>
-        )}
+        <span
+          className={`px-2 py-0.5 rounded-md border font-semibold text-[11px] ${IMPORTANCE_META[proposal.urgency].badgeCls}`}
+        >
+          {IMPORTANCE_META[proposal.urgency].label}
+        </span>
       </div>
 
       <div className="space-y-0.5">

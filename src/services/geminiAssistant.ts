@@ -211,7 +211,33 @@ function normalizeCategory(val?: string): KnowledgeCategory {
 }
 
 function normalizeUrgency(val?: string): ReminderUrgency {
-  if (val === 'urgent' || val === 'high' || val === 'normal') return val;
+  const clean = (val || '').trim().toLowerCase();
+  if (
+    clean === 'urgent' ||
+    clean === 'high_importance' ||
+    clean === 'high importance' ||
+    clean === 'critical'
+  ) {
+    return 'urgent';
+  }
+  if (
+    clean === 'high' ||
+    clean === 'medium' ||
+    clean === 'medium_importance' ||
+    clean === 'medium importance' ||
+    clean === 'important'
+  ) {
+    return 'high';
+  }
+  if (
+    clean === 'normal' ||
+    clean === 'low' ||
+    clean === 'low_importance' ||
+    clean === 'low importance' ||
+    clean === 'standard'
+  ) {
+    return 'normal';
+  }
   return 'normal';
 }
 
@@ -461,7 +487,7 @@ function buildSystemPrompt(
     '3. If Gary is SHARING a brand-new note, update, instruction, or file:',
     '   - Write a warm, concise 1–2 sentence executive confirmation in `reply` summarizing what you organized.',
     '   - Extract any new scheduled meeting/briefing/walkthrough/call into `calendarProposals` (dateKey YYYY-MM-DD resolving relative dates like "today"/"tomorrow" using the current local date, startTime HH:MM 24h — leave startTime and endTime as "" for all-day / whole-day / 全日 events or when NO specific time is mentioned (do NOT invent 09:00!), location, attendees, notes).',
-    '   - Extract any new action item, follow-up, or reminder into `reminderProposals` (title, notes, dueDate YYYY-MM-DD, dueTime HH:MM if mentioned, urgency urgent|high|normal).',
+    '   - Extract any new action item, follow-up, or reminder into `reminderProposals` (title, notes, dueDate YYYY-MM-DD, dueTime HH:MM if mentioned, urgency representing 3-level Importance independent of due date: "urgent" = High Importance, "high" = Medium Importance, "normal" = Low Importance).',
     '   - Cleanse operational facts, protocols, decisions, or reference memos into concise `briefs` for the Knowledge Base. Format every `brief.summary`, `entity.notes`, and `fileSummary` as crisp bullet points (one short point per line starting with "- ", 2–5 bullets max) for fast executive scanning. Include a clean `topicCluster` (e.g. "Gate B & VIP Screening") and 3–6 bilingual English/Chinese `semanticTags` on each brief. Do NOT create redundant briefs for trivial one-line reminders or edit commands.',
     '   - Extract distinct people and organizations into `entities` and explicit links between them into `entityRelations`.',
     '   - Extract any http/https URLs into `links`.',
@@ -479,7 +505,7 @@ function buildSystemPrompt(
       '  "fileSummary": "string",',
       '  "fileCategory": "vip_access|perimeter|vendor|incident|briefing|general",',
       '  "calendarProposals": [{"title":"string","dateKey":"YYYY-MM-DD","startTime":"HH:MM","endTime":"HH:MM","location":"string","attendees":"string","notes":"string"}],',
-      '  "reminderProposals": [{"title":"string","notes":"string","dueDate":"YYYY-MM-DD","dueTime":"HH:MM","urgency":"urgent|high|normal"}],',
+      '  "reminderProposals": [{"title":"string","notes":"string","dueDate":"YYYY-MM-DD","dueTime":"HH:MM","urgency":"urgent (High Importance)|high (Medium Importance)|normal (Low Importance)"}],',
       '  "briefs": [{"title":"string","summary":"- bullet 1\\n- bullet 2","category":"vip_access|perimeter|vendor|incident|briefing|general","pinned":false,"topicCluster":"string","semanticTags":["tag1","tag2"]}],',
       '  "links": [{"title":"string","url":"https://...","summary":"string","category":"general"}],',
       '  "entities": [{"name":"string","kind":"person|corporation","roleOrSector":"string","notes":"- bullet 1","externalUrl":""}],',
@@ -488,7 +514,7 @@ function buildSystemPrompt(
       '  "briefUpdates": [{"briefId":"id from context","matchTitle":"existing title","action":"update|delete","title":"optional new title","summary":"optional new bulleted summary","category":"optional","pinned":false,"topicCluster":"optional"}],',
       '  "entityUpdates": [{"entityId":"id from context","matchName":"existing name","action":"update|delete","name":"optional new name","kind":"person|corporation","roleOrSector":"optional","notes":"optional","externalUrl":"optional"}],',
       '  "calendarUpdates": [{"eventId":"id from context","matchTitle":"existing title or keyword","matchAll":false,"matchStartTime":"optional HH:MM filter","action":"update|delete","title":"optional","dateKey":"YYYY-MM-DD","isAllDay":false,"startTime":"HH:MM or empty string for all-day","endTime":"HH:MM or empty","location":"optional","notes":"optional"}],',
-      '  "reminderUpdates": [{"reminderId":"id from context","matchTitle":"existing title","action":"update|complete|delete","title":"optional","notes":"optional","dueDate":"YYYY-MM-DD","dueTime":"HH:MM","urgency":"urgent|high|normal"}]',
+      '  "reminderUpdates": [{"reminderId":"id from context","matchTitle":"existing title","action":"update|complete|delete","title":"optional","notes":"optional","dueDate":"YYYY-MM-DD","dueTime":"HH:MM","urgency":"urgent (High)|high (Medium)|normal (Low)"}]',
       '}'
     );
   }
@@ -748,8 +774,8 @@ function normalizeParsedResult(
           ? u.dueTime.trim()
           : undefined,
       urgency:
-        u.urgency === 'urgent' || u.urgency === 'high' || u.urgency === 'normal'
-          ? (u.urgency as ReminderUrgency)
+        typeof (u.urgency ?? u.importance) === 'string' && String(u.urgency ?? u.importance).trim()
+          ? normalizeUrgency(String(u.urgency ?? u.importance))
           : undefined,
     }))
     .filter((u) => Boolean(u.reminderId || u.matchTitle));
